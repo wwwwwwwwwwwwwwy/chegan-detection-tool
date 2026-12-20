@@ -30,6 +30,65 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(os.environ.get("LOCALAPPDATA") or "", "SilverFoxSentinel")
 PORT_FILE = os.path.join(DATA, "runtime_port.txt")
 CREATE_NO_WINDOW = 0x08000000
+WEBVIEW2_FILES = ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll")
+
+
+def _first_file(paths) -> str:
+    for p in paths:
+        try:
+            if p and os.path.isfile(p):
+                return p
+        except Exception:
+            pass
+    return ""
+
+
+def _icon_path() -> str:
+    return _first_file((
+        os.path.join(DATA, "sentinel.ico"),
+        os.path.join(BASE, "native_ui", "sentinel.ico"),
+        os.path.join(BASE, "app", "web", "favicon.ico"),
+    ))
+
+
+def _webview2_dll_dir() -> str:
+    for d in (os.path.join(DATA, "webview2"), os.path.join(BASE, "webview2")):
+        try:
+            if d and all(os.path.isfile(os.path.join(d, f)) for f in WEBVIEW2_FILES):
+                return d
+        except Exception:
+            pass
+    return ""
+
+
+def _seed_data_assets() -> None:
+    """兜底：把随包图标/WebView2 DLL 复制到 DATA（主要种子在 recovery.ensure_brand_assets）。"""
+    try:
+        dst = os.path.join(DATA, "sentinel.ico")
+        if not (os.path.isfile(dst) and os.path.getsize(dst) >= 256):
+            src = _first_file((os.path.join(BASE, "native_ui", "sentinel.ico"), os.path.join(BASE, "app", "web", "favicon.ico")))
+            if src:
+                os.makedirs(DATA, exist_ok=True)
+                shutil.copyfile(src, dst)
+        wv_src = os.path.join(BASE, "webview2")
+        if os.path.isdir(wv_src):
+            wv_dst = os.path.join(DATA, "webview2")
+            for f in WEBVIEW2_FILES:
+                s = os.path.join(wv_src, f)
+                d = os.path.join(wv_dst, f)
+                if os.path.isfile(s) and not (os.path.isfile(d) and os.path.getsize(d) == os.path.getsize(s)):
+                    os.makedirs(wv_dst, exist_ok=True)
+                    shutil.copyfile(s, d)
+    except Exception:
+        pass
+
+
+def _fallback_marker_fresh(seconds: float = 45.0, since: float = 0.0) -> bool:
+    try:
+        mt = os.path.getmtime(os.path.join(DATA, "native-host.fallback"))
+        return (time.time() - mt) < seconds and mt >= (since - 1.0)
+    except Exception:
+        return False
 
 
 def read_port() -> int:
@@ -285,6 +344,10 @@ def _native_host(port: int) -> bool:
         return True
     if not (_is_windows_64bit() and _webview2_runtime_installed()):
         return False
+    try:
+        _seed_data_assets()
+    except Exception:
+        pass
     host = os.path.join(BASE, "native_host.ps1")
     if not os.path.isfile(host):
         return False
@@ -292,11 +355,17 @@ def _native_host(port: int) -> bool:
     if not pwsh:
         return False
     try:
-        proc = subprocess.Popen(
-            [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-WindowStyle", "Hidden", "-File", host,
-             "-Url", "http://127.0.0.1:%d/" % port,
-             "-Icon", os.path.join(DATA, "sentinel.ico")],
+        args = [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden", "-File", host,
+                "-Url", "http://127.0.0.1:%d/" % port]
+        icon = _icon_path()
+        if icon:
+            args += ["-Icon", icon]
+        dll_dir = _webview2_dll_dir()
+        if dll_dir:
+            args += ["-DllDir", dll_dir]
+        started = time.time()
+        proc = subprocess.Popen(args,
             creationflags=CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL)
@@ -307,7 +376,7 @@ def _native_host(port: int) -> bool:
         if _focus_window() or _app_windows(proc.pid):
             return True
         if proc.poll() is not None:
-            return False
+            return _fallback_marker_fresh(since=started)
         time.sleep(0.15)
     # 超时还没出窗口：结束这个卡住的宿主，交给浏览器兜底
     try:
@@ -315,7 +384,7 @@ def _native_host(port: int) -> bool:
     except Exception:
         pass
     time.sleep(0.2)
-    return bool(_focus_window())
+    return bool(_focus_window()) or _fallback_marker_fresh(since=started)
 
 
 def _wait_ready(port: int, timeout: float = 45.0) -> None:
@@ -372,6 +441,14 @@ def main() -> int:
         import recovery
         if recovery.bootstrap_launcher(BASE):
             return 0
+        try:
+            recovery.ensure_brand_assets(BASE)
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        _seed_data_assets()
     except Exception:
         pass
     # 上次“退出监视器”会留下暂停标记；双击即视为恢复监控。

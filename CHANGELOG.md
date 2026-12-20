@@ -15,6 +15,15 @@
 
 ---
 
+## v2026.12.20.1（2026-12-20）
+
+### 修复新电脑首次安装白窗、窗口/快捷方式图标丢失
+- 根因：随包品牌图标（`native_ui\sentinel.ico`、`app\web\favicon.ico`）和 WebView2 DLL（`webview2\*.dll`）只在安装目录里，没有任何代码把它们放进 `%LOCALAPPDATA%\SilverFoxSentinel`。新电脑首次运行 `native_host.ps1` 时从 `DATA\webview2` 加载 DLL 失败后仍继续创建 WinForms 窗体，只剩一个纯白窗口（标题「车干的检测工具」）；快捷方式模板也因 `DATA\sentinel.ico` 缺失退回 pythonw.exe 图标，窗口 `-Icon` 指向不存在的文件显示默认图标。
+- `recovery.py`：新增 `ensure_brand_assets()`，图标或三个 WebView2 DLL 缺失/大小不符时从安装目录或 recovery 清单主目录原子复制到 DATA；`ensure_templates` / `ensure_shortcuts` / `_rebuild_backup_locked` 调用并重建带正确图标的快捷方式模板。
+- `launcher.pyw`：启动时调用 `ensure_brand_assets` / `_seed_data_assets`；`_native_host` 传入实际存在的 `-Icon` 与 `-DllDir`；native_host 自行切浏览器兜底时写 `native-host.fallback`，启动器按启动时间判断避免重复开窗。
+- `native_host.ps1`：DLL 目录按「传入 → DATA → 脚本目录」兜底；DLL 缺失/加载失败只记日志并退出，交给启动器浏览器兜底；WebView2 初始化加 15 秒超时、try/catch 与 `WebErrorStatus` 日志，失败时关闭白窗并自行启动 Edge/Chrome 应用窗口；全程写 `native-host.log`（>128KB 清空）。
+- 版本 v2026.12.20.1。
+
 ## v2026.12.19.29（2026-12-20）
 
 ### 修复退出枚举进程时被受保护进程命令行阻塞

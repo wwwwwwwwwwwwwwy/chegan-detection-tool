@@ -50,6 +50,85 @@ STARTUP_DIR = os.path.join(os.environ.get("APPDATA") or "", r"Microsoft\Windows\
 STARTUP_LNK = os.path.join(STARTUP_DIR, "SilverFoxSentinel.lnk")
 
 RUNTIME_ROOT_FILES = ("launcher.pyw", "watchdog.py", "native_host.ps1", "python_path.txt")
+WEBVIEW2_FILES = ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll")
+BRAND_ICON_REL = (r"native_ui\sentinel.ico", r"app\web\favicon.ico")
+
+
+def _asset_roots(root: str | None = None) -> list[str]:
+    """安装目录候选：显式 root、当前程序目录、recovery 清单记录的主目录（排除 recovery 自身）。"""
+    out = []
+    cands = []
+    if root:
+        cands.append(root)
+    try:
+        cands.append(paths.PROGRAM_DIR)
+    except Exception:
+        pass
+    try:
+        prim = primary_dir()
+        if prim:
+            cands.append(prim)
+    except Exception:
+        pass
+    for c in cands:
+        try:
+            c = os.path.abspath(c or "")
+            if c and c not in out and not is_recovery_copy(c):
+                out.append(c)
+        except Exception:
+            pass
+    return out
+
+
+def ensure_brand_assets(root: str | None = None) -> dict:
+    """首次安装/更新时把随包品牌图标与 WebView2 DLL 复制到 DATA 目录。
+
+    缺了它们新电脑会：快捷方式退化成 pythonw 默认图标、窗口没图标，并且
+    native_host.ps1 加载不到 WebView2 DLL 只弹出一个白窗。只在缺失/大小不一致时复制。
+    """
+    out = {"icon": False, "webview2": 0}
+    roots = _asset_roots(root)
+    dst_icon = os.path.join(paths.DATA_DIR, "sentinel.ico")
+    try:
+        if not (os.path.isfile(dst_icon) and os.path.getsize(dst_icon) >= 256):
+            for r in roots:
+                for rel in BRAND_ICON_REL:
+                    try:
+                        src = os.path.join(r, rel)
+                        if os.path.isfile(src) and os.path.getsize(src) >= 256:
+                            os.makedirs(os.path.dirname(dst_icon), exist_ok=True)
+                            if _copy_atomic(src, dst_icon):
+                                out["icon"] = True
+                                break
+                    except Exception:
+                        pass
+                if out["icon"]:
+                    break
+    except Exception:
+        pass
+    wv_dst = os.path.join(paths.DATA_DIR, "webview2")
+    try:
+        for r in roots:
+            wv_src = os.path.join(r, "webview2")
+            if not os.path.isdir(wv_src):
+                continue
+            for fn in WEBVIEW2_FILES:
+                try:
+                    src = os.path.join(wv_src, fn)
+                    dst = os.path.join(wv_dst, fn)
+                    if not os.path.isfile(src):
+                        continue
+                    if os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src):
+                        continue
+                    os.makedirs(wv_dst, exist_ok=True)
+                    if _copy_atomic(src, dst):
+                        out["webview2"] += 1
+                except Exception:
+                    pass
+            break
+    except Exception:
+        pass
+    return out
 CREATE_NO_WINDOW = 0x08000000
 UNLOCK_TTL = 600.0
 HEAL_INTERVAL = 4.0
@@ -360,6 +439,10 @@ def _make_shortcut(lnk: str, target: str, args: str, wd: str, icon: str, desc: s
 def ensure_templates(root: str | None = None):
     """生成指向恢复副本 launcher.pyw 的快捷方式模板（桌面 + 开机启动）。"""
     rec_launcher = os.path.join(RECOVERY_DIR, "launcher.pyw")
+    try:
+        ensure_brand_assets(root)
+    except Exception:
+        pass
     pyw = _resolve_pythonw(root or RECOVERY_DIR)
     if not pyw or not os.path.isfile(pyw):
         return False
@@ -411,6 +494,15 @@ def _sync_one_shortcut(lnk: str, template: str) -> bool:
 def ensure_shortcuts() -> dict:
     """桌面快捷方式永远修成恢复引导；开机自启快捷方式在启用时/已存在时同步。"""
     out = {"desktop": False, "startup": False}
+    try:
+        ensure_brand_assets()
+    except Exception:
+        pass
+    if os.path.isfile(ICON_SOURCE) and not os.path.isfile(ICON_RECOVERY):
+        try:
+            ensure_templates(RECOVERY_DIR)
+        except Exception:
+            pass
     if not (os.path.isfile(TEMPLATE_DESKTOP) and os.path.isfile(TEMPLATE_STARTUP)):
         try:
             ensure_templates(RECOVERY_DIR)
@@ -505,8 +597,14 @@ def _rebuild_backup_locked(root: str) -> dict | None:
     _copy_tree_files(root, rels, hashes)
     old = _read_manifest() or {}
     pyw = _resolve_pythonw(root)
+    brand = {"icon": False, "webview2": 0}
+    try:
+        brand = ensure_brand_assets(root)
+    except Exception:
+        pass
     try:
         if (not os.path.isfile(TEMPLATE_DESKTOP) or not os.path.isfile(TEMPLATE_STARTUP)
+                or not os.path.isfile(ICON_RECOVERY) or bool(brand.get("icon"))
                 or not old.get("pythonw") or os.path.normcase(old.get("pythonw") or "") != os.path.normcase(pyw)):
             ensure_templates(root)
     except Exception:
