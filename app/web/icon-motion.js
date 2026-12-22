@@ -1,24 +1,32 @@
 /* ============================================================
-   icon-motion.js · 逆向 Argus（Ray-lea/Argus，GPUI）的图标悬停动效
+   icon-motion.js · 按 Argus（Ray-lea/Argus，GPUI）的动效框架做的
+   逐图标“语义动效”：每个图标的动作来自它自己画的是什么，而不是
+   统一弹一下。
    ------------------------------------------------------------
-   来源：src-gpui/src/frontend/icon_motion.rs（开源仓库 main 分支）
-   - 指针进入控件时播放一次、不循环；离开不打断，播完回到原位。
-   - there_and_back(t) = sin(π * cubic-bezier(0.33, 1, 0.68, 1, t))
-   - Pop：scale = 1 + 0.14 * there_and_back(t)，320ms（默认动作）
-   - Swing(deg)：rotate = deg * there_and_back(t)，460ms
-   - Spin(deg)：rotate = deg * (1 - cubic-bezier(0.33, 0, 0.1, 1, t))，420ms
-     （|deg| >= 180 时 620ms）
-   - Nudge(x, y)：translate(x,y) * there_and_back(t)，420ms
-   - Blink：scaleY = 1 - 0.82 * sin(π t)，240ms
-   - 系统开启“减少动态效果”时不播放。
-   本应用的侧栏图标在 Argus 中都是默认 Pop（进程/性能/服务/启动/连接/
-   历史里除 ServicesIcon=swing12°、HistoryIcon=swing-40° 外均为 Pop）；
-   顶栏设置齿轮按其自身对称阶数 Spin(-45°)（Argus 六齿齿轮为 -60°）。
+   来自 Argus icon_motion.rs 的基础（保留）：
+   - 指针进入控件播放一次、不循环；离开不打断，播完回原位；重入重播；
+     系统开启“减少动态效果”时不播放。
+   - there_and_back(t) = sin(π · cubic-bezier(.33,1,.68,1,t))（Argus 默认曲线）
+   - 缓动：ease_enter = cubic-bezier(.33,1,.68,1)；
+           ease_move  = cubic-bezier(.33,0,.1,1)（Argus Spin 用）；
+           ease_out   = cubic-bezier(.1,.9,.2,1)（Argus 出场曲线）；
+           bezier(.34,1.56,.64,1)（Argus Enter 的回弹曲线）。
+   - Argus 的内置动作：Pop（scale 1→1.14→1, 320ms）、Spin（420/620ms）、
+     Swing（460ms）、Nudge（420ms）、Blink（240ms）。
+   本应用每个侧栏图标按“画的是什么”选专属动作：
+     proc   心跳/监测波形  → 心电图描线：线从左到右重新画出一次（420ms）
+     net    地球/经纬线    → 地球自转一周：Spin(360°)（620ms，ResetIcon 同款）
+     art    三层堆叠       → 上下层错开再合拢：上层上移、下层下移再复位（420ms）
+     alert  铃铛           → 绕顶部吊点阻尼摆动（正 15° 逐次衰减，560ms）
+     rules  盾牌 + 对勾    → 盾牌轻鼓一下，对勾描出来（380ms）
+     ransom 挂锁           → 锁梁抬起再“咔”地扣回（460ms，回弹曲线）
+     gear   六/八角齿轮    → 自身对称阶数旋转回正 Spin(-45°)（420ms）
    ============================================================ */
 (function () {
   'use strict';
 
   var PI = Math.PI;
+  var SAMPLES = 32;
 
   /* 与 Argus theme.rs 相同的 CSS cubic-bezier 求解（24 次二分）。 */
   function bezier(x1, y1, x2, y2, t) {
@@ -36,104 +44,180 @@
   }
   function easeEnter(t) { return bezier(0.33, 1, 0.68, 1, t); }
   function easeMove(t) { return bezier(0.33, 0, 0.1, 1, t); }
+  function easeOut(t) { return bezier(0.1, 0.9, 0.2, 1, t); }
   function thereAndBack(t) { return Math.sin(PI * easeEnter(t)); }
-
-  var MOTIONS = {
-    pop: { type: 'pop', duration: 320 },
-    swing12: { type: 'swing', deg: 12, duration: 460 },
-    swingNeg12: { type: 'swing', deg: -12, duration: 460 },
-    swingNeg40: { type: 'swing', deg: -40, duration: 460 },
-    spinNeg45: { type: 'spin', deg: -45, duration: 420 },
-    refresh: { type: 'spin', deg: -360, duration: 620 },
-    nudgeUp: { type: 'nudge', x: 0, y: -2, duration: 420 }
-  };
-
-  var SAMPLES = 32;
-  var frameCache = {};
-
-  function framesFor(motion) {
-    var key = motion.type + ':' + (motion.deg || 0) + ':' + (motion.x || 0) + ':' + (motion.y || 0);
-    if (frameCache[key]) return frameCache[key];
-    var frames = [];
-    for (var i = 0; i <= SAMPLES; i++) {
-      var t = i / SAMPLES;
-      var transform = 'none';
-      if (motion.type === 'pop') {
-        var s = 1 + 0.14 * thereAndBack(t);
-        if (i === 0 || i === SAMPLES) s = 1;
-        transform = 'scale(' + s.toFixed(4) + ')';
-      } else if (motion.type === 'swing') {
-        var a = motion.deg * thereAndBack(t);
-        if (i === 0 || i === SAMPLES) a = 0;
-        transform = 'rotate(' + a.toFixed(3) + 'deg)';
-      } else if (motion.type === 'spin') {
-        var r = motion.deg * (1 - easeMove(t));
-        if (i === SAMPLES) r = 0;
-        transform = 'rotate(' + r.toFixed(3) + 'deg)';
-      } else if (motion.type === 'nudge') {
-        var far = thereAndBack(t);
-        if (i === 0 || i === SAMPLES) far = 0;
-        transform = 'translate(' + (motion.x * far).toFixed(2) + 'px,' + (motion.y * far).toFixed(2) + 'px)';
-      } else if (motion.type === 'blink') {
-        var sy = 1 - 0.82 * Math.sin(PI * t);
-        if (i === 0 || i === SAMPLES) sy = 1;
-        transform = 'scaleY(' + sy.toFixed(4) + ')';
-      }
-      frames.push({ transform: transform });
-    }
-    frameCache[key] = frames;
-    return frames;
-  }
-
-  /* 每个控件的图标动作：与 Argus 的形状分类一致，侧栏默认 Pop。
-     服务型杠铃/历史类才 Swing；这里侧栏六项在 Argus 对应图标里除
-     服务/历史外都是 Pop，保持统一、只用设置齿轮做对称旋转。 */
-  var RULES = [
-    { selector: '.tabs .tab', motion: 'pop' },
-    { selector: '#btnSettings', motion: 'spinNeg45' }
-  ];
+  var EASE_OUT = 'cubic-bezier(0.1, 0.9, 0.2, 1)';
+  var EASE_BACK = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
 
   function reducedMotion() {
     try {
       return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     } catch (e) { return false; }
   }
-
-  var active = new WeakMap();
-
-  function play(icon, motionName) {
-    if (!icon || typeof icon.animate !== 'function') return;
-    if (reducedMotion()) return;
-    var motion = MOTIONS[motionName] || MOTIONS.pop;
-    var prev = active.get(icon);
-    if (prev) {
-      try { prev.cancel(); } catch (e) {}
+  function supports() {
+    return typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+  }
+  function run(el, frames, opts) {
+    try { return el.animate(frames, opts); } catch (e) { return null; }
+  }
+  function spinFrames(deg, duration) {
+    var frames = [];
+    for (var i = 0; i <= SAMPLES; i++) {
+      var t = i / SAMPLES;
+      var r = (i === SAMPLES) ? 0 : deg * (1 - easeMove(t));
+      frames.push({ transform: 'rotate(' + r.toFixed(3) + 'deg)' });
     }
+    return frames;
+  }
+  function popFrames(amount, duration) {
+    var frames = [];
+    for (var i = 0; i <= SAMPLES; i++) {
+      var t = i / SAMPLES;
+      var s = (i === 0 || i === SAMPLES) ? 1 : 1 + amount * thereAndBack(t);
+      frames.push({ transform: 'scale(' + s.toFixed(4) + ')' });
+    }
+    return frames;
+  }
+  function prepDraw(path) {
     try {
-      var anim = icon.animate(framesFor(motion), {
-        duration: motion.duration,
-        easing: 'linear',
-        iterations: 1,
-        fill: 'none'
-      });
-      active.set(icon, anim);
+      path.setAttribute('pathLength', '1');
+      path.style.strokeDasharray = '1';
+      path.style.strokeDashoffset = '0';
     } catch (e) {}
   }
 
+  /* 逐图标动作：返回本次启动的 Animation 数组。 */
+  var MOTIONS = {
+    /* 心跳/监测波形：重新描一遍心电波（ECG sweep）。 */
+    proc: function (icon) {
+      var p = icon.querySelector('path');
+      if (!p) return [];
+      prepDraw(p);
+      var a = run(p, [
+        { strokeDashoffset: '1' },
+        { strokeDashoffset: '0' }
+      ], { duration: 420, easing: EASE_OUT, fill: 'none' });
+      return a ? [a] : [];
+    },
+
+    /* 地球/经纬线：自转一整圈（Argus ResetIcon 的 Spin(360°) 620ms）。 */
+    net: function (icon) {
+      var a = run(icon, spinFrames(360, 620), { duration: 620, easing: 'linear', fill: 'none' });
+      return a ? [a] : [];
+    },
+
+    /* 三层堆叠：上层微抬、下层微落，再合拢回原位。 */
+    art: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      if (paths.length < 2) return [];
+      var offs = [-2.4, 1.8];
+      var out = [];
+      for (var k = 0; k < 2; k++) {
+        (function (p, off) {
+          var frames = [];
+          for (var i = 0; i <= SAMPLES; i++) {
+            var t = i / SAMPLES;
+            var y = (i === 0 || i === SAMPLES) ? 0 : off * thereAndBack(t);
+            frames.push({ transform: 'translateY(' + y.toFixed(3) + 'px)' });
+          }
+          var a = run(p, frames, { duration: 420, easing: 'linear', fill: 'none' });
+          if (a) out.push(a);
+        })(paths[k], offs[k]);
+      }
+      return out;
+    },
+
+    /* 铃铛：绕顶部吊点做一次带衰减的摆动。 */
+    alert: function (icon) {
+      try { icon.style.transformOrigin = '50% 6%'; } catch (e) {}
+      var frames = [];
+      for (var i = 0; i <= SAMPLES; i++) {
+        var t = i / SAMPLES;
+        var angle = (i === 0 || i === SAMPLES) ? 0 : 16 * Math.sin(2 * PI * 1.75 * t) * Math.pow(1 - t, 0.8);
+        frames.push({ transform: 'rotate(' + angle.toFixed(3) + 'deg)' });
+      }
+      var a = run(icon, frames, { duration: 560, easing: 'linear', fill: 'none' });
+      return a ? [a] : [];
+    },
+
+    /* 盾牌 + 对勾：对勾重新描出来，盾牌轻轻鼓一下。 */
+    rules: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      var out = [];
+      if (paths.length >= 2) {
+        prepDraw(paths[1]);
+        var check = run(paths[1], [
+          { strokeDashoffset: '1' },
+          { strokeDashoffset: '0' }
+        ], { duration: 380, delay: 40, easing: EASE_OUT, fill: 'backwards' });
+        if (check) out.push(check);
+      }
+      var pop = run(icon, popFrames(0.05), { duration: 420, easing: 'linear', fill: 'none' });
+      if (pop) out.push(pop);
+      return out;
+    },
+
+    /* 挂锁：锁梁先抬起，再用回弹曲线“咔”地扣回；锁体不动。 */
+    ransom: function (icon) {
+      var shackle = icon.querySelector('path');
+      if (!shackle) return [];
+      var a = run(shackle, [
+        { transform: 'translateY(0px)', easing: EASE_OUT },
+        { offset: 0.44, transform: 'translateY(-2.3px)', easing: EASE_BACK },
+        { offset: 1, transform: 'translateY(0px)' }
+      ], { duration: 460, fill: 'none' });
+      return a ? [a] : [];
+    },
+
+    /* 顶栏设置齿轮：按自身 8 齿对称性 Spin(-45°) 420ms（Argus 六齿为 -60°）。 */
+    gear: function (icon) {
+      var a = run(icon, spinFrames(-45, 420), { duration: 420, easing: 'linear', fill: 'none' });
+      return a ? [a] : [];
+    }
+  };
+
+  var playing = new WeakMap();
+
+  function trigger(control, key) {
+    if (!supports() || reducedMotion()) return;
+    var icon = control.querySelector('svg');
+    if (!icon) return;
+    var prev = playing.get(control);
+    if (prev) {
+      for (var i = 0; i < prev.length; i++) {
+        try { prev[i].cancel(); } catch (e) {}
+      }
+    }
+    var fn = MOTIONS[key];
+    if (!fn) return;
+    var anims = fn(icon) || [];
+    playing.set(control, anims);
+  }
+
   function bind() {
-    for (var i = 0; i < RULES.length; i++) {
-      var rule = RULES[i];
-      var controls = document.querySelectorAll(rule.selector);
-      for (var j = 0; j < controls.length; j++) {
-        (function (control, motionName) {
-          var icon = control.querySelector('svg');
-          if (!icon) return;
-          icon.classList.add('icon-motion');
-          control.addEventListener('pointerenter', function (e) {
-            if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-            play(icon, motionName);
-          });
-        })(controls[j], rule.motion);
+    var tabs = document.querySelectorAll('.tabs .tab[data-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      (function (control) {
+        var key = control.getAttribute('data-tab');
+        if (!MOTIONS[key]) return;
+        var icon = control.querySelector('svg');
+        if (!icon) return;
+        icon.classList.add('icon-motion');
+        control.addEventListener('pointerenter', function (e) {
+          if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+          trigger(control, key);
+        });
+      })(tabs[i]);
+    }
+    var gear = document.getElementById('btnSettings');
+    if (gear) {
+      var gicon = gear.querySelector('svg');
+      if (gicon) {
+        gicon.classList.add('icon-motion');
+        gear.addEventListener('pointerenter', function (e) {
+          if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+          trigger(gear, 'gear');
+        });
       }
     }
   }

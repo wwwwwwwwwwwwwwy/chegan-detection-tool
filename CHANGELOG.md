@@ -15,6 +15,21 @@
 
 ---
 
+## v2026.12.22.3（2026-12-22）
+
+### 逐图标语义动效：不再统一弹一下，每个图标的动作来自它画的东西
+- 用户反馈：v2026.12.22.2 每个图标都只是跳一下、平平无奇，要求每个图标的运动感和图标本身有关。
+- `app/web/icon-motion.js` 重写 MOTIONS 表（保留 Argus 的一次性触发/不循环/离开不打断/减少动态效果不播放与 cubic-bezier 曲线体系）：
+  - 运行中的程序（心电波形）：`stroke-dashoffset` 1→0 重新描出波形一次（420ms，Argus ease_out）。
+  - 联网行为（地球经纬）：整圈自转 360°（620ms，Argus ResetIcon 的 Spin(360°) 同款 ease_move）。
+  - 系统里留下的东西（三层堆叠）：上层上移 2.4px、下层下移 1.8px 再合拢（420ms，there_and_back）。
+  - 发现的问题（铃铛）：绕顶部吊点（transform-origin 50% 6%）阻尼摆动：16°×sin(2π·1.75t)×(1-t)^0.8（560ms，33 帧）。
+  - 检查规则与特征库（盾牌+对勾）：对勾 `stroke-dashoffset` 重新描出（380ms，延迟 40ms）+ 盾牌轻鼓 5%（420ms）。
+  - 勒索解密（挂锁）：只动锁梁（第一个 path）：抬起 2.3px 再用 Argus Enter 的回弹曲线 cubic-bezier(.34,1.56,.64,1) 扣回（460ms）。
+  - 顶栏设置齿轮：保持对称旋转 Spin(-45°) 420ms。
+- 验证：`test_icon_motion2.py`（预览代理 8795 + CDP）全 PASS：绑定 7；proc 描线 dashoffset mid=0.27、420ms；net 旋转 matrix 非单位、620ms；art 两层反向位移 -2.29px/+1.72px；alert 绕顶部 origin 8.5px/1.02px 旋转；rules 对勾 dashoffset mid=0.53 且盾牌 scale 1.048；ransom 锁梁 -2.08px 且锁体不动；全部动画结束后 transform 回到 none；reduce 下 0 动画；contact-sheet.png 目视确认 6 个 mid 帧各自动作不同。
+- 版本 v2026.12.22.3。
+
 ## v2026.12.22.2（2026-12-22）
 
 ### 逆向 Argus 的图标悬停动效并落地到侧栏 / 设置齿轮

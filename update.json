@@ -217,7 +217,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "fa2073b82c99abc0807f2c3336d6607e1ad8289f64de0a077f3cd66ec7150c1e",
+      "sha256": "8259012e04d3d133e8e348b435a01ef48b71d1cdb8c8d3ff55f18d4859909fe3",
       "size": 2415
     },
     {
@@ -267,8 +267,8 @@
     },
     {
       "path": "app/web/icon-motion.js",
-      "sha256": "7f3b467c139fd1c6510ec2c068e40f836f5f37d48531e14e0383ca2bae566050",
-      "size": 5666
+      "sha256": "d34bd58ea9c67d34f2983346d8988bb9a1ae69351dd83708555ee247f9f3686a",
+      "size": 8981
     },
     {
       "path": "app/web/index.html",
@@ -323,10 +323,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 逆向 Argus 的图标悬停动效并落地：鼠标移到侧栏导航图标上播放一次弹性放大（1→1.14→1，320ms，Argus 同款 there_and_back 缓动），移入才触发、不循环、离开不打断，播完回原位；系统开启“减少动态效果”时不播放。\n· 顶栏设置齿轮按自身对称性悬停旋转回正（-45°，420ms），与 Argus 设置齿轮 Spin 同款曲线。\n· 新增无依赖 icon-motion.js，只改视觉交互；检测逻辑与数据不变。",
-  "published_at": "2026-12-22T01:42:26Z",
+  "notes": "· 逐图标语义动效：运行中的程序重描心电波形、联网行为地球自转一圈、系统痕迹三层上下错开再合拢、发现的问题铃铛绕顶阻尼摆动、检查规则对勾重新描出并盾牌轻鼓、勒索解密锁梁抬起回弹扣回；设置齿轮保持对称旋转。\n· 保留 Argus 同款规则：指针移入播放一次、不循环、离开不打断、播完回原位，系统开启“减少动态效果”时不播放。",
+  "published_at": "2026-12-22T01:50:50Z",
   "schema": 1,
-  "sig_v2": "PJ9XJCOwDuEBWoXNPbahbF0cQzTqdLXnlvFotx48d0l+QbFhzgD2rNYuUAw9nqW/5lPPAjYwWMywmDvkb/tLDg==",
-  "tag": "v2026.12.22.2",
-  "version": "2026.12.22.2"
+  "sig_v2": "gzGC3fxmjM3Jadc1dqIQkKy720sLdcwOmmJmnzGNYDpEo592NNObwC7PXj15B/hi/L5pusMQSE1xc1qB1iX0Aw==",
+  "tag": "v2026.12.22.3",
+  "version": "2026.12.22.3"
 }
