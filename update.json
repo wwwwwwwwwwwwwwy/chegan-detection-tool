@@ -177,13 +177,18 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "5332f212acf6e054c810da2525e0a884e4cc17f98820ac85cddd9e1045ebd2f4",
-      "size": 252624
+      "sha256": "af3b54dde8c2378a781cd58936b1b91060812039422a1ec134f7e582ae562b4f",
+      "size": 258734
     },
     {
       "path": "app/settings.py",
       "sha256": "6145073a0d592d7e8df966781b90f3633547b857fea7901243c9035a83028894",
       "size": 4700
+    },
+    {
+      "path": "app/startupmgr.py",
+      "sha256": "2db7e18f4720bd0470a1a747d70f6b7be6dac8b1852265434b2fdce8489eb6d8",
+      "size": 37651
     },
     {
       "path": "app/stopdjvu.py",
@@ -192,8 +197,8 @@
     },
     {
       "path": "app/sysaudit.py",
-      "sha256": "a382ede4fd48d34e359408fdebfcec4cf6b987578a8fd79517bb28219962b18a",
-      "size": 15862
+      "sha256": "6ec3b328e39e94411bc94540dceaa71de7b1c80b2079166feb4fafc660bcbc1b",
+      "size": 36389
     },
     {
       "path": "app/sysmon_guard.py",
@@ -217,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "8259012e04d3d133e8e348b435a01ef48b71d1cdb8c8d3ff55f18d4859909fe3",
+      "sha256": "3fca7a532af8de9e8ccbb7a6c15cd590a0316667134560f1026c9e956f3d3850",
       "size": 2415
     },
     {
@@ -227,8 +232,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "b7b39fa2644f7c3cc3a799578efdca82a21cc355dca5f6e7cf84219be00ab6ec",
-      "size": 137615
+      "sha256": "5c318592b63c07cffa1c423c6a0c5e52c2a234335e19e02224da29816f06f5f0",
+      "size": 138427
     },
     {
       "path": "app/web/apple-ui.css",
@@ -266,14 +271,24 @@
       "size": 80538
     },
     {
+      "path": "app/web/guardpages.css",
+      "sha256": "862042e5cc2ba163dcb14d0b4c74b47325ddd5628e3442f5b6edcfe97f46c133",
+      "size": 12375
+    },
+    {
+      "path": "app/web/guardpages.js",
+      "sha256": "cb5a1b543e871166ae541363b0e7b532daba111add17de5eddc57d358f588a8e",
+      "size": 40975
+    },
+    {
       "path": "app/web/icon-motion.js",
-      "sha256": "d34bd58ea9c67d34f2983346d8988bb9a1ae69351dd83708555ee247f9f3686a",
-      "size": 8981
+      "sha256": "dc6475f7833497b8039d9a11483630767744b4f95265b6e8d2ac1c91d7db73e0",
+      "size": 10534
     },
     {
       "path": "app/web/index.html",
-      "sha256": "615a91f7c32cf6f74b0136cb3946157185d03ccb597a41ad626364c2441a0c3d",
-      "size": 33467
+      "sha256": "31c34fc96b425e9be2880e111d895111efa5dec821c47bcb2cde0fa9443f16fd",
+      "size": 35829
     },
     {
       "path": "app/web/style.css",
@@ -323,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 逐图标语义动效：运行中的程序重描心电波形、联网行为地球自转一圈、系统痕迹三层上下错开再合拢、发现的问题铃铛绕顶阻尼摆动、检查规则对勾重新描出并盾牌轻鼓、勒索解密锁梁抬起回弹扣回；设置齿轮保持对称旋转。\n· 保留 Argus 同款规则：指针移入播放一次、不循环、离开不打断、播完回原位，系统开启“减少动态效果”时不播放。",
-  "published_at": "2026-12-22T01:50:50Z",
+  "notes": "· 新增「一键体检」页：健康分 + 16 项安全基线（新增自动播放、SMBv1、LSA 保护、驱动阻止列表），每项配大白话/专业解释；支持单项修复、一键全修、撤销上次修复（一键全修整批撤回），还能导出可离线打开的 HTML 体检卡。\n· 新增「开机自启管理」页：列出注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon/IFEO/WMI/COM 等登录点；带发布者和签名校验与风险评估；可疑项可安全禁用并随时恢复原值，不删除文件；系统服务、本工具自身任务和只读登录点受保护。\n· 两个新页签都有大白话/专业用语双语与浅色/深色主题，侧栏新增两个带语义动效的图标。",
+  "published_at": "2026-12-22T02:18:57Z",
   "schema": 1,
-  "sig_v2": "gzGC3fxmjM3Jadc1dqIQkKy720sLdcwOmmJmnzGNYDpEo592NNObwC7PXj15B/hi/L5pusMQSE1xc1qB1iX0Aw==",
-  "tag": "v2026.12.22.3",
-  "version": "2026.12.22.3"
+  "sig_v2": "fnfDOG4bScZPFc8TUJPNoWIfIA0hKDKzU2hGSRjTptRCuppx2THPFa96TAu0LnwmIUXmm8JP68nFOWP8mxY0AA==",
+  "tag": "v2026.12.22.4",
+  "version": "2026.12.22.4"
 }

@@ -461,6 +461,171 @@ _st.update({"guard": True})
 check("guard true restored", _st.get().get("guard") is True)
 check("immediate stop helpers present", hasattr(server, "_fast_stop") and hasattr(server, "_kill_guard_helpers"))
 
+# ---------------- v2026.12.22.4 一键体检基线扩展 + 可撤销记录 ----------------
+print("== baseline audit + undo (v2026.12.22.4) ==")
+import winreg as _wr
+import startupmgr as _sm
+_au2 = sysaudit.full_audit(fake_dg)
+_ids2 = {x["id"] for x in _au2["items"]}
+check("sysaudit new items present", {"autoplay", "smb1", "lsa_ppl", "driver_blocklist"}.issubset(_ids2), sorted(_ids2))
+check("sysaudit full_audit carries undo", "undo" in _au2 and "available" in _au2["undo"], _au2.get("undo"))
+check("sysaudit fixable whitelist extended", {"autoplay_off", "smb1_off", "driver_blocklist_on"}.issubset(sysaudit.FIXABLE))
+check("baseline score formula", sysaudit._score_of({"risk": 3, "warn": 2, "info": 1}) == 100 - 30 - 8 - 1)
+_card = sysaudit.build_card_html(_au2, "test")
+check("baseline card html self-contained", "<!DOCTYPE html>" in _card and "安全体检卡" in _card and "健康分" in _card and "http://" not in _card and "https://" not in _card)
+check("card html escapes item text", "&lt;" in sysaudit.build_card_html({"counts": {"ok": 1}, "items": [{"id": "x", "name": "<b>x</b>", "status": "ok", "detail": "<script>"}]}))
+
+_tk = r"Software\SilverFoxSentinelSelfTest\Baseline"
+_troot = r"Software\SilverFoxSentinelSelfTest"
+try:
+    with _wr.CreateKeyEx(_wr.HKEY_CURRENT_USER, _tk, 0, _wr.KEY_ALL_ACCESS) as _k:
+        _wr.SetValueEx(_k, "TestValue", 0, _wr.REG_DWORD, 7)
+    _snap = sysaudit._snap_reg(_wr.HKEY_CURRENT_USER, _tk, "TestValue")
+    check("reg snapshot captures existing value", _snap["existed"] and _snap["value"] == 7 and _snap["type"] == _wr.REG_DWORD, _snap)
+    _snap_missing = sysaudit._snap_reg(_wr.HKEY_CURRENT_USER, _tk, "NoSuchValueXYZ")
+    check("reg snapshot missing value", (not _snap_missing["existed"]) and _snap_missing["value"] is None)
+    _okc, _rest = sysaudit._apply_changes([
+        {"kind": "reg", "hive": "HKCU", "path": _tk, "name": "TestValue", "existed": True, "type": _wr.REG_DWORD, "value": 3},
+        {"kind": "reg", "hive": "HKCU", "path": _tk, "name": "NoSuchValueXYZ", "existed": False}])
+    with _wr.OpenKey(_wr.HKEY_CURRENT_USER, _tk) as _k:
+        _v = _wr.QueryValueEx(_k, "TestValue")[0]
+    check("apply_changes restores original value", _okc and _v == 3, (_okc, _v))
+    _okc2, _rest2 = sysaudit._apply_changes([
+        {"kind": "reg", "hive": "HKCU", "path": _tk, "name": "NoSuchValueXYZ", "existed": True, "type": _wr.REG_SZ, "value": "hello"}])
+    with _wr.OpenKey(_wr.HKEY_CURRENT_USER, _tk) as _k:
+        _v2 = _wr.QueryValueEx(_k, "NoSuchValueXYZ")[0]
+    check("apply_changes restores missing value", _okc2 and _v2 == "hello", (_okc2, _v2))
+finally:
+    for _p in (_tk, _troot):
+        try: _wr.DeleteKey(_wr.HKEY_CURRENT_USER, _p)
+        except Exception: pass
+
+_orig_apply_fix = sysaudit.apply_fix
+_orig_apply_changes = sysaudit._apply_changes
+_orig_is_admin = sysaudit._is_admin
+try:
+    _up = sysaudit._undo_path()
+    if os.path.exists(_up):
+        os.remove(_up)
+    _calls = []
+    def _fake_apply_fix(fid, batch=None):
+        _calls.append((fid, batch))
+        sysaudit._record_undo(fid, [{"kind": "reg", "hive": "HKCU", "path": _troot + r"\Undo", "name": fid,
+                                     "existed": True, "type": _wr.REG_DWORD, "value": 1}], batch or "")
+        return {"ok": True, "msg": "fake " + fid, "fix_id": fid, "undo": True}
+    sysaudit.apply_fix = _fake_apply_fix
+    sysaudit._is_admin = lambda: True
+    _r = sysaudit.apply_fixes(["autoplay_off", "smb1_off", "defender_enforce"], defender_fn=lambda: {"ok": True, "msg": "def fake"})
+    check("apply_fixes runs all + defender", _r["ok"] and _r["applied"] == ["autoplay_off", "smb1_off", "defender_enforce"], _r)
+    _b = _calls[0][1]
+    check("apply_fixes shares one batch id", bool(_b) and _calls[0][1] == _calls[1][1], _calls)
+    _ust = sysaudit.undo_status()
+    check("undo_status groups batch", _ust["available"] and _ust["count"] == 2 and _ust["last"]["batch_items"] == 2
+          and "一键全修" in _ust["last"]["label"], _ust)
+    _undone = []
+    sysaudit._apply_changes = lambda changes: (_undone.extend(changes) or (True, ["ok"]))
+    sysaudit._is_admin = lambda: True
+    _u = sysaudit.undo_last()
+    check("undo_last pops whole batch", _u["ok"] and _u["items"] == 2
+          and [c["name"] for c in _undone] == ["smb1_off", "autoplay_off"], _undone)
+    check("undo_status empty after batch undo", not sysaudit.undo_status()["available"])
+    sysaudit.apply_fix("wsh_off")
+    sysaudit.apply_fix("autoplay_off")
+    _undone.clear()
+    _u2 = sysaudit.undo_last()
+    check("single undo pops only last entry", _u2["ok"] and _u2["items"] == 1
+          and [c["name"] for c in _undone] == ["autoplay_off"], _undone)
+    check("one entry remains after single undo", sysaudit.undo_status()["count"] == 1)
+finally:
+    sysaudit.apply_fix = _orig_apply_fix
+    sysaudit._apply_changes = _orig_apply_changes
+    sysaudit._is_admin = _orig_is_admin
+
+# ---------------- v2026.12.22.4 启动与登录项管理 ----------------
+print("== startup manager (v2026.12.22.4) ==")
+_tkey = r"Software\SilverFoxSentinelSelfTest\Run"
+_tstate = os.path.join(ROOT, "startup_state_test.json")
+_orig_run_keys = _sm.RUN_KEYS
+_orig_state_file = _sm._state_file
+_orig_find = _sm._find_item
+_orig_admin_sm = _sm._is_admin
+_orig_dirs = _sm._startup_dirs
+_orig_dis_dir = _sm._disabled_dir
+_vname = "SFTestEntry"
+_tval = r'"C:\Windows\System32\cmd.exe" /c echo hi'
+try:
+    with _wr.CreateKeyEx(_wr.HKEY_CURRENT_USER, _tkey, 0, _wr.KEY_ALL_ACCESS) as _k:
+        _wr.SetValueEx(_k, _vname, 0, _wr.REG_SZ, _tval)
+    _sm.RUN_KEYS = [("HKCU", _tkey, "测试启动项", "run")]
+    _sm._state_file = lambda: _tstate
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+    _d1 = _sm.list_items(force=True, persist_snapshot={})
+    _hit = [x for x in _d1["items"] if x["kind"] == "run" and x["name"] == _vname]
+    check("startupmgr lists test run value", len(_hit) == 1 and _hit[0].get("manageable") is True, [x["name"] for x in _d1["items"] if x["kind"] == "run"])
+    _it = _hit[0]
+    check("startupmgr flags risky cmd as risk", _it["risk"] == "risk" and _it["enabled"] and "脚本宿主" in (_it.get("risk_reason") or ""), _it.get("risk_reason"))
+    check("startupmgr protects microsoft services", all(x.get("protected") for x in _d1["items"] if x["kind"] == "service" and x.get("microsoft")))
+    _sm._is_admin = lambda: True
+    _sm._find_item = lambda iid, snap=None: {"id": iid, "kind": "service", "name": "FakeSvc", "svc_name": "FakeSvc",
+                                             "protected": True, "protected_reason": "测试保护", "manageable": True, "enabled": True}
+    _rp = _sm.set_enabled("fake-protected-id", False)
+    check("startupmgr refuses protected item", (not _rp["ok"]) and "测试保护" in _rp["msg"], _rp)
+    _sm._find_item = _orig_find
+    _r1 = _sm.set_enabled(_it["id"], False, persist_snapshot={})
+    with _wr.OpenKey(_wr.HKEY_CURRENT_USER, _tkey) as _k:
+        _vals = []
+        _i = 0
+        while True:
+            try:
+                _vals.append(_wr.EnumValue(_k, _i)[0]); _i += 1
+            except OSError:
+                break
+    check("startupmgr disable removes run value", _r1["ok"] and _vname not in _vals, (_r1, _vals))
+    _stfile = json.load(open(_tstate, encoding="utf-8"))
+    _rec = _stfile["disabled"].get(_it["id"]) or {}
+    check("startupmgr records original value", _rec.get("name") == _vname and "/c echo hi" in (_rec.get("value") or ""), _rec)
+    _d2 = _sm.list_items(force=True, persist_snapshot={})
+    _hit2 = [x for x in _d2["items"] if x["id"] == _it["id"]]
+    check("startupmgr lists disabled entry", len(_hit2) == 1 and (not _hit2[0]["enabled"]) and bool(_hit2[0].get("disabled_at")), _hit2[:1])
+    check("startupmgr counts managed_disabled", _d2["counts"].get("managed_disabled") == 1 and _d2["counts"].get("total") == _d1["counts"].get("total"), _d2["counts"])
+    _r2 = _sm.set_enabled(_it["id"], True, persist_snapshot={})
+    with _wr.OpenKey(_wr.HKEY_CURRENT_USER, _tkey) as _k:
+        _val, _typ = _wr.QueryValueEx(_k, _vname)
+    check("startupmgr enable restores original value", _r2["ok"] and _val == _tval and _typ == _wr.REG_SZ, (_r2, _val))
+    _stfile2 = json.load(open(_tstate, encoding="utf-8"))
+    check("startupmgr state cleaned after enable", not _stfile2.get("disabled"), _stfile2)
+    # 启动文件夹：移出/移回（独立临时目录，不碰真实启动文件夹）
+    _sd = os.path.join(ROOT, "StartupTest")
+    os.makedirs(_sd, exist_ok=True)
+    with open(os.path.join(_sd, "evil.link"), "w", encoding="utf-8") as _f:
+        _f.write("x")
+    _sm._startup_dirs = lambda: [(_sd, "测试启动文件夹")]
+    _sm._disabled_dir = lambda: os.path.join(ROOT, "startup_disabled_test")
+    _st3 = {"disabled": {}}
+    _sf = _sm._collect_startup_files({"lnks": {}}, _st3)
+    _fitem = [x for x in _sf if x["name"] == "evil.link"][0]
+    _okd, _msgd = _sm._do_disable(_fitem, _st3)
+    _bk = (_st3["disabled"].get(_fitem["id"]) or {}).get("backup") or ""
+    check("startup folder disable moves file out", _okd and (not os.path.exists(os.path.join(_sd, "evil.link"))) and os.path.isfile(_bk), _msgd)
+    _list2 = _sm._collect_startup_files({"lnks": {}}, _st3)
+    _f2 = [x for x in _list2 if x["id"] == _fitem["id"]][0]
+    check("disabled startup file still listed", (not _f2["enabled"]) and _f2.get("backup", "").endswith("evil.link"))
+    _oke, _msge = _sm._do_enable(_f2, _st3)
+    check("startup folder enable moves file back", _oke and os.path.isfile(os.path.join(_sd, "evil.link")) and (not _st3["disabled"]), _msge)
+finally:
+    _sm.RUN_KEYS = _orig_run_keys
+    _sm._state_file = _orig_state_file
+    _sm._find_item = _orig_find
+    _sm._is_admin = _orig_admin_sm
+    _sm._startup_dirs = _orig_dirs
+    _sm._disabled_dir = _orig_dis_dir
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+    for _p in (_tkey, _troot):
+        try: _wr.DeleteKey(_wr.HKEY_CURRENT_USER, _p)
+        except Exception: pass
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

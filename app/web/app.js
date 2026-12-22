@@ -64,6 +64,12 @@ const LANGS = {
 
     tab_proc: '进程监控', tab_net: '网络监控', tab_art: '系统痕迹',
     tab_alert: '告警时间线', tab_rules: '规则与 IOC', tab_ransom: '勒索解密',
+    tab_baseline: '一键体检', tab_startup: '启动与登录项',
+    su_ph: '搜索名称、命令、路径或发布者…',
+    su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
+    su_k_service: '自动服务', su_k_other: '其他登录点',
+    su_chk_issue: '仅风险 / 警告', su_chk_ms: '包含 Microsoft 服务',
+    su_refresh: '刷新列表', su_restore_all: '全部恢复',
 
     ph_proc: '搜索进程名 / 路径 / PID / 命令行…',
     seg_all: '全部', seg_risky: '仅异常',
@@ -266,6 +272,12 @@ const LANGS = {
 
     tab_proc: '运行中的程序', tab_net: '联网行为', tab_art: '系统里留下的东西',
     tab_alert: '发现的问题', tab_rules: '检查规则与特征库', tab_ransom: '勒索解密',
+    tab_baseline: '一键体检', tab_startup: '开机自启管理',
+    su_ph: '搜索名称 / 命令 / 路径 / 发布者…',
+    su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
+    su_k_service: '自动服务', su_k_other: '其他登录点',
+    su_chk_issue: '只看需要注意的', su_chk_ms: '显示微软服务',
+    su_refresh: '刷新', su_restore_all: '恢复全部',
 
     ph_proc: '搜程序名、文件位置、PID…',
     seg_all: '全部', seg_risky: '只看有问题的',

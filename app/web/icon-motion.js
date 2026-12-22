@@ -20,6 +20,8 @@
      alert  铃铛           → 绕顶部吊点阻尼摆动（正 15° 逐次衰减，560ms）
      rules  盾牌 + 对勾    → 盾牌轻鼓一下，对勾描出来（380ms）
      ransom 挂锁           → 锁梁抬起再“咔”地扣回（460ms，回弹曲线）
+     baseline 体检板+对勾  → 对勾重新描出，板子轻鼓（420ms）
+     startup 进门箭头      → 箭头向右滑入再回位，门框不动（440ms）
      gear   六/八角齿轮    → 自身对称阶数旋转回正 Spin(-45°)（420ms）
    ============================================================ */
 (function () {
@@ -167,6 +169,44 @@
         { offset: 1, transform: 'translateY(0px)' }
       ], { duration: 460, fill: 'none' });
       return a ? [a] : [];
+    },
+
+    /* 体检板 + 对勾：对勾重新描出，体检板轻轻抬起再落下。 */
+    baseline: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      var out = [];
+      if (paths.length >= 3) {
+        var check = paths[paths.length - 1];
+        prepDraw(check);
+        var a = run(check, [
+          { strokeDashoffset: '1' },
+          { strokeDashoffset: '0' }
+        ], { duration: 400, delay: 50, easing: EASE_OUT, fill: 'backwards' });
+        if (a) out.push(a);
+      }
+      var pop = run(icon, popFrames(0.06), { duration: 420, easing: 'linear', fill: 'none' });
+      if (pop) out.push(pop);
+      return out;
+    },
+
+    /* 进门箭头：门框不动，箭头向右滑入一段再回到原位。 */
+    startup: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      if (paths.length < 3) return [];
+      var out = [];
+      for (var k = 1; k <= 2; k++) {
+        (function (p) {
+          var frames = [];
+          for (var i = 0; i <= SAMPLES; i++) {
+            var t = i / SAMPLES;
+            var x = (i === 0 || i === SAMPLES) ? 0 : 2.2 * thereAndBack(t);
+            frames.push({ transform: 'translateX(' + x.toFixed(3) + 'px)' });
+          }
+          var a = run(p, frames, { duration: 440, easing: 'linear', fill: 'none' });
+          if (a) out.push(a);
+        })(paths[k]);
+      }
+      return out;
     },
 
     /* 顶栏设置齿轮：按自身 8 齿对称性 Spin(-45°) 420ms（Argus 六齿为 -60°）。 */

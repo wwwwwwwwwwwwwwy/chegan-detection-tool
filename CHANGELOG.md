@@ -15,6 +15,38 @@
 
 ---
 
+## v2026.12.22.4（2026-12-22）
+
+### 新功能：一键体检（安全基线 + 白名单修复 + 可撤销）与启动 / 登录项管理
+
+用户从建议列表里选定的 1、2 两项一起交付。
+
+**一、一键体检（新侧栏页签「一键体检」）**
+- 体检项从 11 项扩到 16 项：新增 自动播放（HKCU DisableAutoplay）、SMBv1 服务端协议（LanmanServer\Parameters SMB1）、LSA 凭据保护（RunAsPPL，仅提示不自动改）、易受攻击驱动阻止列表（CI\Config VulnerableDriverBlocklistEnable）。
+- 白名单修复扩到 8 项：smartscreen_on / firewall_on / rdp_off / office_macro / wsh_off / autoplay_off / smb1_off / driver_blocklist_on；Defender 仍走系统自带接口强制启用（defender_enforce）。
+- 修复前记录原值：注册表值（hive/path/name/类型/原值或原本不存在）与防火墙三配置文件状态写入安全状态目录 `baseline_undo.json`（最多 20 批）；新增「撤销上次修复」（`/api/sysaudit/undo`），按逆序还原；「一键全修」共用 batch id，撤销时整批一起还原。
+- 独立页面 `#pane-baseline`：健康分环（100 − 风险×10 − 提醒×4 − 提示×1，与体检卡同一公式）、整体评估（良好/需要留意/存在风险）、逐项说明（大白话/专业用语两套）、状态筛选（全部/只看问题/可修复）、单项修复、一键修复全部、撤销上次修复、导出可离线打开的 HTML 体检卡（报告目录，`/api/baseline/export`）。
+- 新 API：`POST /api/sysaudit/fix_all`、`POST /api/sysaudit/undo`、`POST /api/baseline/export`；`/api/sysaudit/status` 与 `/api/state` 的体检结果附带 undo 状态。
+
+**二、启动与登录项管理（新侧栏页签「开机自启管理 / 启动与登录项」）**
+- 新模块 `app/startupmgr.py`：
+  - 枚举来源：注册表 Run/RunOnce（HKCU、HKLM、WOW6432Node、Policies）、当前用户与公共启动文件夹（解析 .lnk 目标）、根路径下登录/开机触发计划任务（排除 \Microsoft\*）、自动启动服务（Start=2，含延迟标记）、只读登录点（Winlogon Shell/Userinit、IFEO Debugger、WMI 订阅消费者、HKCU COM 覆盖）。
+  - 逐项评估：可疑（脚本宿主/隐藏窗口/编码参数/临时目录/网络地址/签名被篡改/未签名且位于用户可写目录）、留意（未签名、证书不受信任、文件缺失、位于用户可写目录），其余正常；发布者与 Authenticode 状态复用 winapi.verify_signatures，带 mtime/size 缓存；裸程序名（如 powershell.exe）补全到 System32 再校验。
+  - 安全禁用 / 恢复：Run 值备份原值/类型后删除；启动文件夹文件移到 `%LOCALAPPDATA%\SilverFoxSentinel\startup_disabled\`；计划任务 `schtasks /Change /DISABLE|/ENABLE`；服务 `sc config start= disabled` 并按原 Start/DelayedAutoStart 恢复；状态存 `startup_state.json`，支持单项恢复与全部恢复；不删除任何文件。
+  - 保护边界：Windows 自带/系统目录内服务、本工具自身及其自愈任务（SilverFoxSentinelHeal 等）标记 `protected`，后端 `set_enabled` 直接拒绝禁用；Winlogon/IFEO/WMI/COM 只读展示不提供一键修改。启用恢复后后台重建持久化基线，避免本工具自己的操作被下一次轮询报成「持久化面变更」。
+- 新 API：`GET /api/startup/list?force=1`、`POST /api/startup/toggle`、`POST /api/startup/restore_all`。
+- 独立页面 `#pane-startup`：4 张统计卡（总数 / 可疑 / 需要留意 / 已由本工具禁用）、按来源分组的表格（名称+位置、命令、发布者+签名、评估、操作）、搜索、来源筛选、仅风险/警告、包含 Microsoft 服务（默认折叠 93 个系统服务）、禁用/启用逐项确认弹窗、恢复全部；受保护项显示「受保护」、只读项显示「只读」。
+
+**界面与语言**
+- 侧栏新增「一键体检」（角标=风险+提醒数，红/橙着色）与「开机自启管理」（角标=启用中的风险+警告数）；新增 `guardpages.css` / `guardpages.js`；两个页签隐藏进程页全局 KPI 条，体检页同时隐藏页头综合健康分避免两个分数对不上。
+- 大白话 / 专业用语两套文案同步（新增 su_* 静态文案、PAGE_META 随语言切换、所有动态渲染文本双语）；icon-motion.js 新增两个语义动效：体检板对勾重新描出 + 板轻鼓（420ms）、进门箭头向右滑入回位（440ms）。
+- 隐藏/边界：不做付费签名/证书/服务；同权限管理员仍可改回；不安装内核驱动/PPL；所有写操作走带会话令牌的 `api()` 并需管理员。
+
+**验证**
+- `tools/test_free_enhancements.py` 新增 30 项断言并 ALL PASS（体检新项/白名单/评分/体检卡转义、注册表快照与还原（独立测试键）、apply_fixes 同批次 id、undo_last 整批/单项还原、Run 值禁用/启用往返、受保护拒绝、启动文件夹移出/移回）。
+- `guard_preview.py`（无头 Edge + 预览代理，读真实只读数据、写操作内存模拟）56 项全 PASS：1440/1024/900 三档宽度无横向溢出、浅色/深色主题截图目视、修复/撤销/全修/导出、禁用/恢复/搜索/筛选/语言切换、无运行期 JS 报错。
+- 版本 v2026.12.22.4。
+
 ## v2026.12.22.3（2026-12-22）
 
 ### 逐图标语义动效：不再统一弹一下，每个图标的动作来自它画的东西

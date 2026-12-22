@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/static/dark.css">
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/taste.css">
+<link rel="stylesheet" href="/static/guardpages.css">
 </head>
 <body>
 
@@ -53,6 +54,10 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-label">功能导航</div>
     <nav class="tabs">
+    <button class="tab" data-tab="baseline" title="一键体检">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9.5 4.5V3.2h5v1.3"/><path d="m9 12.2 2.2 2.2 4-4.2"/></svg>
+      <span data-t="tab_baseline">一键体检</span> <em id="tabBaselineCount"></em>
+    </button>
     <button class="tab active" data-tab="proc" title="进程监控" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-6 4.1 12 2.2-6H21"/></svg>
       <span data-t="tab_proc">进程监控</span> <em id="tabProcCount"></em>
@@ -64,6 +69,10 @@
     <button class="tab" data-tab="art" title="系统痕迹">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
       <span data-t="tab_art">系统痕迹</span> <em id="tabArtCount"></em>
+    </button>
+    <button class="tab" data-tab="startup" title="开机自启管理">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.5H18a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-3.5"/><path d="m10 16.5 4.5-4.5L10 7.5"/><path d="M14.5 12H3.5"/></svg>
+      <span data-t="tab_startup">开机自启管理</span> <em id="tabStartupCount"></em>
     </button>
     <button class="tab" data-tab="alert" title="告警时间线">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8z"/><path d="M10 20h4"/></svg>
@@ -99,6 +108,35 @@
 
 
   <section class="kpis" id="kpis"></section>
+
+  <!-- ===================== 一键体检 ===================== -->
+  <section class="panel tabpane" id="pane-baseline">
+    <div id="blRoot" class="bl-root">
+      <div class="bl-loading">正在读取体检结果…</div>
+    </div>
+  </section>
+
+  <!-- ===================== 启动与登录项 ===================== -->
+  <section class="panel tabpane" id="pane-startup">
+    <div class="su-hero" id="suHero"></div>
+    <div class="toolbar su-toolbar">
+      <input type="search" id="suQ" data-tph="su_ph"
+             placeholder="搜索名称 / 命令 / 路径 / 发布者…" autocomplete="off">
+      <div class="seg" id="suKind">
+        <button data-k="all" class="on" data-t="su_k_all">全部</button>
+        <button data-k="run" data-t="su_k_run">启动项</button>
+        <button data-k="task" data-t="su_k_task">计划任务</button>
+        <button data-k="service" data-t="su_k_service">自动服务</button>
+        <button data-k="other" data-t="su_k_other">其他登录点</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="suIssue"> <span data-t="su_chk_issue">只看需要注意的</span></label>
+      <label class="chk"><input type="checkbox" id="suShowMs"> <span data-t="su_chk_ms">显示微软服务</span></label>
+      <button class="btn mini" id="suRefresh" data-t="su_refresh">刷新</button>
+      <button class="btn mini" id="suRestoreAll" data-t="su_restore_all" style="display:none">恢复全部</button>
+    </div>
+    <div class="su-note" id="suNote"></div>
+    <div id="suList" class="su-list"></div>
+  </section>
 
   <!-- ===================== 进程监控 ===================== -->
   <section class="panel tabpane active" id="pane-proc">
@@ -581,6 +619,7 @@
 
 <script src="/static/app.js"></script>
 <script src="/static/features.js"></script>
+<script src="/static/guardpages.js"></script>
 <script src="/static/icon-motion.js"></script>
 </body>
 </html>

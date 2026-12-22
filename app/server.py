@@ -51,6 +51,7 @@ import quarantine
 import ransom
 import settings
 import stopdjvu
+import startupmgr
 import sysaudit
 import sysmon_guard
 import tray
@@ -1786,10 +1787,30 @@ class Monitor:
         try:
             with self._defguard_lock:
                 dg = dict(self.defguard_state or {})
-            self.sysaudit_result = sysaudit.audit(dg)
+            self.sysaudit_result = sysaudit.full_audit(dg)
         except Exception as e:
             self.sysaudit_result = {"ok": False, "checked_at": time.time(), "error": repr(e),
-                                    "counts": {}, "items": [], "fixable": []}
+                                    "counts": {}, "items": [], "fixable": [],
+                                    "undo": {"available": False, "count": 0, "last": None}}
+
+    def _resync_persist_baseline_async(self):
+        """本工具自己改了启动项后，后台重建持久化基线，避免下次轮询把我们的修改当成新告警。"""
+        ps = self.persist_scanner
+
+        def _work():
+            try:
+                cur = ps._collector()
+                if isinstance(cur, dict):
+                    ps._save(cur)
+                    ps.prev = cur
+                    ps.initialized = True
+            except Exception:
+                pass
+
+        try:
+            threading.Thread(target=_work, daemon=True, name="sf-persist-resync").start()
+        except Exception:
+            pass
 
     def _aux_loop(self):
         if self.fileguard is None:
@@ -1877,7 +1898,8 @@ class Monitor:
             "persist": self.persist_scanner.status(),
             "dnsmon": self.dnsmon.status(),
             "sysmon": sysmon_guard.status(),
-            "sysaudit": self.sysaudit_result or {"ok": False, "ready": False, "counts": {}, "items": [], "fixable": []},
+            "sysaudit": self.sysaudit_result or {"ok": False, "ready": False, "counts": {}, "items": [], "fixable": [],
+                                                 "undo": {"available": False, "count": 0, "last": None}},
             "system_guard": heal_system.status(),
             "quarantine": quarantine.status(),
         }
@@ -3430,7 +3452,16 @@ class Handler(BaseHTTPRequestHandler):
             force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
             self._json({"ok": True, "status": sysmon_guard.status(force=force)})
         elif p == "/api/sysaudit/status":
-            self._json({"ok": True, "result": m.sysaudit_result})
+            self._json({"ok": True, "result": m.sysaudit_result, "undo": sysaudit.undo_status()})
+        elif p == "/api/startup/list":
+            force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
+            snap = getattr(m.persist_scanner, "prev", None)
+            try:
+                d = startupmgr.list_items(force=force, persist_snapshot=snap if isinstance(snap, dict) else None)
+            except Exception as e:
+                d = {"ok": False, "msg": "读取启动项失败：%s: %s" % (type(e).__name__, str(e)[:120]),
+                     "counts": {}, "items": []}
+            self._json(d)
         else:
             self._send(404, b"not found", "text/plain; charset=utf-8")
 
@@ -3483,7 +3514,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with m._defguard_lock:
                 dg = dict(m.defguard_state or {})
-            res = sysaudit.audit(dg)
+            res = sysaudit.full_audit(dg)
             m.sysaudit_result = res
             c = res.get("counts") or {}
             self._json({"ok": True, "result": res,
@@ -3504,9 +3535,85 @@ class Handler(BaseHTTPRequestHandler):
                 msg = str(r0.get("msg") or "")
             with m._defguard_lock:
                 dg = dict(m.defguard_state or {})
-            res = sysaudit.audit(dg)
+            res = sysaudit.full_audit(dg)
             m.sysaudit_result = res
             self._json({"ok": ok, "msg": msg, "result": res})
+        elif p == "/api/sysaudit/fix_all":
+            _okg, _wait = _heavy_gate("sysaudit_fix", 2.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"修复/体检正在进行或过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            with m._defguard_lock:
+                dg = dict(m.defguard_state or {})
+            cur = sysaudit.audit(dg)
+            ids = []
+            for it in cur.get("items") or []:
+                fid = str(it.get("fix_id") or "").strip()
+                if fid and fid not in ids:
+                    ids.append(fid)
+            if not ids:
+                m.sysaudit_result = sysaudit.full_audit(dg)
+                self._json({"ok": True, "msg": "当前没有可一键修复的项目", "applied": [], "failed": [],
+                            "results": [], "result": m.sysaudit_result})
+                return
+            rr = sysaudit.apply_fixes(ids, defender_fn=m.defguard_enforce_now)
+            with m._defguard_lock:
+                dg = dict(m.defguard_state or {})
+            res = sysaudit.full_audit(dg)
+            m.sysaudit_result = res
+            self._json({"ok": bool(rr.get("ok")), "msg": str(rr.get("msg") or ""),
+                        "applied": rr.get("applied") or [], "failed": rr.get("failed") or [],
+                        "results": rr.get("results") or [], "result": res})
+        elif p == "/api/sysaudit/undo":
+            _okg, _wait = _heavy_gate("sysaudit_fix", 2.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"修复/体检正在进行或过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            r0 = sysaudit.undo_last()
+            with m._defguard_lock:
+                dg = dict(m.defguard_state or {})
+            res = sysaudit.full_audit(dg)
+            m.sysaudit_result = res
+            self._json({"ok": bool(r0.get("ok")), "msg": str(r0.get("msg") or ""),
+                        "restored": r0.get("restored") or [], "items": r0.get("items", 1), "result": res})
+        elif p == "/api/baseline/export":
+            _okg, _wait = _heavy_gate("baseline_export", 3.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"导出过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            try:
+                path = export_baseline_card(m)
+                self._json({"ok": True, "path": path, "msg": "体检卡已生成", "result": m.sysaudit_result})
+            except Exception as e:
+                self._json({"ok": False, "msg": f"导出体检卡失败：{e}"})
+        elif p == "/api/startup/toggle":
+            _okg, _wait = _heavy_gate("startup_toggle", 1.5)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"启动项操作过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            iid = str(body.get("id") or "")
+            enable = bool(body.get("enable"))
+            snap = getattr(m.persist_scanner, "prev", None)
+            r0 = startupmgr.set_enabled(iid, enable, persist_snapshot=snap if isinstance(snap, dict) else None)
+            if r0.get("ok") and enable:
+                try:
+                    m._resync_persist_baseline_async()
+                except Exception:
+                    pass
+            self._json(r0)
+        elif p == "/api/startup/restore_all":
+            _okg, _wait = _heavy_gate("startup_toggle", 1.5)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"启动项操作过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            snap = getattr(m.persist_scanner, "prev", None)
+            r0 = startupmgr.restore_all(persist_snapshot=snap if isinstance(snap, dict) else None)
+            if r0.get("ok"):
+                try:
+                    m._resync_persist_baseline_async()
+                except Exception:
+                    pass
+            self._json(r0)
         elif p == "/api/fileguard/quarantine" or p == "/api/quarantine/add":
             path = str(body.get("path") or "")
             reason = str(body.get("reason") or "文件落盘防护判定为可疑/高危")
@@ -4597,6 +4704,21 @@ def export_report(m: Monitor) -> str:
     html = build_report_html(m.state())
     with open(path, "w", encoding="utf-8") as f:
         f.write(html)
+    return path
+
+
+def export_baseline_card(m: Monitor) -> str:
+    """生成可离线打开的 HTML 安全体检卡，存到报告目录并返回路径。"""
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    _prune_reports()
+    with m._defguard_lock:
+        dg = dict(m.defguard_state or {})
+    res = sysaudit.full_audit(dg)
+    m.sysaudit_result = res
+    ts = time.strftime("%Y%m%d-%H%M%S") + "-%03d" % (int(time.time() * 1000) % 1000)
+    path = os.path.join(REPORT_DIR, f"车干的检测工具-体检卡-{ts}.html")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(sysaudit.build_card_html(res, version.VERSION))
     return path
 
 
