@@ -217,7 +217,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "e63154ad15e0af37e947c5c4750e55783220c3f22a82aaf59a09c1cb5a573544",
+      "sha256": "3505902cafa59bce382ec94a12cacae12e1519510c485a53830bbfefc238735b",
       "size": 2415
     },
     {
@@ -267,13 +267,18 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "2898a04bd98b3ee640ae218e5fd7926d395fd1f5630b886eb62b5014a39300cf",
-      "size": 33627
+      "sha256": "d876a479d0672edd9c0322f753d23441d8a0ec3a2e9ae70952a25bdc9da3593a",
+      "size": 33420
     },
     {
       "path": "app/web/style.css",
       "sha256": "1d48995d81d04efad9f5eb4ac2939b2fd47f3c74037b7771f03d0179cd1e9a7f",
       "size": 34272
+    },
+    {
+      "path": "app/web/taste.css",
+      "sha256": "7fd4b954ea97dd316e7e59c70ad4b2df084cd400f515c835f37b91baaf16fda1",
+      "size": 25373
     },
     {
       "path": "app/web/theme.css",
@@ -313,10 +318,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 修复新电脑首次打开只有白窗的问题：启动时自动把随包 WebView2 DLL 与品牌图标复制到用户数据目录；DLL 缺失、初始化失败或 15 秒超时都会自动关闭白窗并改用 Edge/Chrome 应用窗口打开。\n· 修复别人电脑上快捷方式/窗口图标丢失：首次安装自动写入品牌图标并重建带图标的快捷方式，窗口改用实际存在的图标文件。\n· native_host 新增 native-host.log 记录 DLL 目录、初始化与导航结果，后续排查有据可查。",
-  "published_at": "2026-12-20T05:42:10Z",
+  "notes": "· 界面按 taste 规范再优化：冷灰底 + 纯白卡片 + 发丝线，单一蓝色强调；标题/正文/说明三级字号更清晰，表格正文升到 13px，按钮/分段/弹层统一圆角与按压反馈。\n· 顶栏换回真实应用图标；KPI 改成统一墨色数字 + 语义色标签，卡片更紧凑，首屏表格多显示几行；告警时间线证据分区、规则与安全状态卡统一发丝线。\n· 浅色/深色主题与 1440 / 1024 / 900 宽度实测渲染正常、无横向滚动；只改视觉层 taste.css，检测逻辑与功能不变。",
+  "published_at": "2026-12-22T01:22:35Z",
   "schema": 1,
-  "sig_v2": "nzqHhQcuiz7/wY5n9/YG4Cqbh5hhTsO7jmzJfnPuGEJKHteLJNLsbXaPNVAj0SEjwa48xmuDZvPsKP5jClHsDw==",
-  "tag": "v2026.12.20.1",
-  "version": "2026.12.20.1"
+  "sig_v2": "fPEY71ov2Ol5l7GIENHUpfXkTXHyS2u9f3fg0kk0MWpVTHFTi/mf6xDkQtaT0iG26pm0vy8xgBE9Oprr4KC5Ag==",
+  "tag": "v2026.12.22.1",
+  "version": "2026.12.22.1"
 }
