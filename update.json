@@ -187,8 +187,8 @@
     },
     {
       "path": "app/startupmgr.py",
-      "sha256": "2db7e18f4720bd0470a1a747d70f6b7be6dac8b1852265434b2fdce8489eb6d8",
-      "size": 37651
+      "sha256": "bc91c1ba20bc350b5da39b4ddc86072ea489512d6c7fcdac7da344cff8c977d3",
+      "size": 38350
     },
     {
       "path": "app/stopdjvu.py",
@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "3fca7a532af8de9e8ccbb7a6c15cd590a0316667134560f1026c9e956f3d3850",
+      "sha256": "419968f1938242173e153bf08bc9013c89473fc4f1030d851f50631c48cbab65",
       "size": 2415
     },
     {
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 新增「一键体检」页：健康分 + 16 项安全基线（新增自动播放、SMBv1、LSA 保护、驱动阻止列表），每项配大白话/专业解释；支持单项修复、一键全修、撤销上次修复（一键全修整批撤回），还能导出可离线打开的 HTML 体检卡。\n· 新增「开机自启管理」页：列出注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon/IFEO/WMI/COM 等登录点；带发布者和签名校验与风险评估；可疑项可安全禁用并随时恢复原值，不删除文件；系统服务、本工具自身任务和只读登录点受保护。\n· 两个新页签都有大白话/专业用语双语与浅色/深色主题，侧栏新增两个带语义动效的图标。",
-  "published_at": "2026-12-22T02:18:57Z",
+  "notes": "· 新增「一键体检」页：健康分 + 16 项安全基线（新增自动播放、SMBv1、LSA 保护、驱动阻止列表），每项配大白话/专业解释；支持单项修复、一键全修、撤销上次修复（一键全修整批撤回），还能导出可离线打开的 HTML 体检卡。\n· 新增「开机自启管理」页：列出注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / 可疑 COM 覆盖等登录点；带发布者和签名校验与风险评估；可疑项可安全禁用并随时恢复原值，不删除文件；系统服务、本工具自身任务和只读登录点受保护。\n· 两个新页签都有大白话/专业用语双语与浅色/深色主题，侧栏新增两个带语义动效的图标。\n· 启动项里的 COM 覆盖只列指向可写目录/脚本解释器的可疑项，不再把正常软件的用户级注册标成需要留意。",
+  "published_at": "2026-12-22T02:25:14Z",
   "schema": 1,
-  "sig_v2": "fnfDOG4bScZPFc8TUJPNoWIfIA0hKDKzU2hGSRjTptRCuppx2THPFa96TAu0LnwmIUXmm8JP68nFOWP8mxY0AA==",
-  "tag": "v2026.12.22.4",
-  "version": "2026.12.22.4"
+  "sig_v2": "cRYPMwgEjtSAYCjnjuxsWeXb76WCH/4mvuOAw77LI0NLkqb/K0aJyS6UaE98fIxf4gbiUszN3R62BRntHVQkCw==",
+  "tag": "v2026.12.22.5",
+  "version": "2026.12.22.5"
 }

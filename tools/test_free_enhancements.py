@@ -566,6 +566,12 @@ try:
     _it = _hit[0]
     check("startupmgr flags risky cmd as risk", _it["risk"] == "risk" and _it["enabled"] and "脚本宿主" in (_it.get("risk_reason") or ""), _it.get("risk_reason"))
     check("startupmgr protects microsoft services", all(x.get("protected") for x in _d1["items"] if x["kind"] == "service" and x.get("microsoft")))
+    _oth = _sm._collect_other({"disabled": {}}, {"com": {
+        "{OK}": {"exe": r"C:\Program Files\Foo\foo.exe", "raw": r"C:\Program Files\Foo\foo.exe"},
+        "{BAD}": {"exe": r"C:\Users\Public\x.exe", "raw": r"C:\Users\Public\x.exe"}}})
+    _com = [x for x in _oth if "COM" in (x.get("name") or "")]
+    check("startupmgr lists only suspicious COM overrides", len(_com) == 1 and "{BAD}" in _com[0]["name"]
+          and _com[0].get("risk_hint", ("", ""))[0] == "risk" and _com[0].get("manageable") is False, _com)
     _sm._is_admin = lambda: True
     _sm._find_item = lambda iid, snap=None: {"id": iid, "kind": "service", "name": "FakeSvc", "svc_name": "FakeSvc",
                                              "protected": True, "protected_reason": "测试保护", "manageable": True, "enabled": True}

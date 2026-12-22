@@ -15,6 +15,14 @@
 
 ---
 
+## v2026.12.22.5（2026-12-22）
+
+### 启动与登录项：只列可疑 COM 覆盖，不再把正常软件的用户级 COM 注册标成「需要留意」
+- live 实测发现：`persist` 快照里的 HKCU COM 覆盖包含 WPS、Steam++、OpenCode、Edge、Intel、DeepSeek 等 15 条正常软件的用户级注册，v2026.12.22.4 把它们全部作为「COM 劫持 · 需要留意」列进启动与登录项，导致统计虚高（需要留意 26 项，其中 15 项是正常软件）。
+- 修正：`app/startupmgr.py` 的 `_collect_other` 复用 `persist._com_suspicious()`，只把指向用户可写目录或脚本解释器（powershell / wscript / cscript / mshta / rundll32 / regsvr32 / cmd.exe）的 COM 覆盖列为「可疑 COM 覆盖」并标为高风险，其余正常软件注册不再展示、不计入风险统计。
+- 回归测试：`tools/test_free_enhancements.py` 新增 1 项断言（仅列可疑 COM 覆盖，共 31 项新断言）并 ALL PASS。
+- 版本 v2026.12.22.5（功能同 v2026.12.22.4：一键体检 + 启动与登录项管理）。
+
 ## v2026.12.22.4（2026-12-22）
 
 ### 新功能：一键体检（安全基线 + 白名单修复 + 可撤销）与启动 / 登录项管理

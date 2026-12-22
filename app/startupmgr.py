@@ -526,12 +526,24 @@ def _collect_other(st: dict, persist_snapshot: dict | None) -> list:
                             "exe": "", "risk_hint": ("warn", "存在 WMI 事件消费者，可被用于无文件持久化")})
         com = snap.get("com") or {}
         if isinstance(com, dict):
-            for key, it in list(com.items())[:15]:
+            # HKCU COM 覆盖里绝大多数是正规软件的用户级注册（WPS / Steam++ / OpenCode 等）；
+            # 只有指向可写目录或脚本解释器的才列为可疑，避免把正常软件全标成“劫持”吓人。
+            try:
+                import persist as _persist
+                _com_bad = _persist._com_suspicious
+            except Exception:
+                _com_bad = lambda info: False
+            for key, it in list(com.items())[:200]:
+                try:
+                    if not _com_bad(it if isinstance(it, dict) else {"raw": str(it)}):
+                        continue
+                except Exception:
+                    continue
                 exe = it.get("exe") if isinstance(it, dict) else str(it)
-                out.append({"id": _item_id("other", "com", key), "kind": "other", "name": "COM 劫持：" + str(key)[:60],
-                            "command": str(exe)[:300], "location": "当前用户 COM 组件覆盖", "source": "其他登录点",
+                out.append({"id": _item_id("other", "com", key), "kind": "other", "name": "可疑 COM 覆盖：" + str(key)[:60],
+                            "command": str(exe)[:300], "location": "当前用户 COM 组件覆盖（HKCU）", "source": "其他登录点",
                             "enabled": True, "manageable": False, "exe": _extract_exe(str(exe)),
-                            "risk_hint": ("warn", "HKCU COM 组件覆盖了系统注册的组件")})
+                            "risk_hint": ("risk", "HKCU COM 覆盖指向用户可写目录或脚本解释器，可被用于劫持组件加载")})
     except Exception:
         pass
     return out
