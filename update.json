@@ -217,7 +217,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "3505902cafa59bce382ec94a12cacae12e1519510c485a53830bbfefc238735b",
+      "sha256": "fa2073b82c99abc0807f2c3336d6607e1ad8289f64de0a077f3cd66ec7150c1e",
       "size": 2415
     },
     {
@@ -266,9 +266,14 @@
       "size": 80538
     },
     {
+      "path": "app/web/icon-motion.js",
+      "sha256": "7f3b467c139fd1c6510ec2c068e40f836f5f37d48531e14e0383ca2bae566050",
+      "size": 5666
+    },
+    {
       "path": "app/web/index.html",
-      "sha256": "d876a479d0672edd9c0322f753d23441d8a0ec3a2e9ae70952a25bdc9da3593a",
-      "size": 33420
+      "sha256": "615a91f7c32cf6f74b0136cb3946157185d03ccb597a41ad626364c2441a0c3d",
+      "size": 33467
     },
     {
       "path": "app/web/style.css",
@@ -277,8 +282,8 @@
     },
     {
       "path": "app/web/taste.css",
-      "sha256": "7fd4b954ea97dd316e7e59c70ad4b2df084cd400f515c835f37b91baaf16fda1",
-      "size": 25373
+      "sha256": "cf41a49b6541140cd528ffa6c4c2b8368d9999dca22b7ed85e059ad59bc1df7c",
+      "size": 25475
     },
     {
       "path": "app/web/theme.css",
@@ -318,10 +323,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 界面按 taste 规范再优化：冷灰底 + 纯白卡片 + 发丝线，单一蓝色强调；标题/正文/说明三级字号更清晰，表格正文升到 13px，按钮/分段/弹层统一圆角与按压反馈。\n· 顶栏换回真实应用图标；KPI 改成统一墨色数字 + 语义色标签，卡片更紧凑，首屏表格多显示几行；告警时间线证据分区、规则与安全状态卡统一发丝线。\n· 浅色/深色主题与 1440 / 1024 / 900 宽度实测渲染正常、无横向滚动；只改视觉层 taste.css，检测逻辑与功能不变。",
-  "published_at": "2026-12-22T01:22:35Z",
+  "notes": "· 逆向 Argus 的图标悬停动效并落地：鼠标移到侧栏导航图标上播放一次弹性放大（1→1.14→1，320ms，Argus 同款 there_and_back 缓动），移入才触发、不循环、离开不打断，播完回原位；系统开启“减少动态效果”时不播放。\n· 顶栏设置齿轮按自身对称性悬停旋转回正（-45°，420ms），与 Argus 设置齿轮 Spin 同款曲线。\n· 新增无依赖 icon-motion.js，只改视觉交互；检测逻辑与数据不变。",
+  "published_at": "2026-12-22T01:42:26Z",
   "schema": 1,
-  "sig_v2": "fPEY71ov2Ol5l7GIENHUpfXkTXHyS2u9f3fg0kk0MWpVTHFTi/mf6xDkQtaT0iG26pm0vy8xgBE9Oprr4KC5Ag==",
-  "tag": "v2026.12.22.1",
-  "version": "2026.12.22.1"
+  "sig_v2": "PJ9XJCOwDuEBWoXNPbahbF0cQzTqdLXnlvFotx48d0l+QbFhzgD2rNYuUAw9nqW/5lPPAjYwWMywmDvkb/tLDg==",
+  "tag": "v2026.12.22.2",
+  "version": "2026.12.22.2"
 }

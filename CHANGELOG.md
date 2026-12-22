@@ -15,6 +15,15 @@
 
 ---
 
+## v2026.12.22.2（2026-12-22）
+
+### 逆向 Argus 的图标悬停动效并落地到侧栏 / 设置齿轮
+- 来源：Argus（Ray-lea/Argus，Rust + GPUI，开源）`src-gpui/src/frontend/icon_motion.rs`；二进制实为 GPUI 原生绘制（`gpui_component` 0.12.0），源码确认规则：指针进入控件播放一次、不循环、播完回原位，减少动态效果时不播放；`there_and_back(t)=sin(π·cubic-bezier(.33,1,.68,1,t))`。
+- 动作表：Pop = scale 1→1.14→1（320ms，默认）；Swing(deg) = 角度×there_and_back（460ms）；Spin(deg) = deg×(1-bezier(.33,0,.1,1,t))（420ms，|deg|≥180 为 620ms）；Nudge(x,y) 420ms；Blink 240ms。Argus 侧栏图标除 ServicesIcon(Swing 12°)/HistoryIcon(Swing -40°)/SettingsIcon(Spin -60°) 外均为 Pop。
+- 新增 `app/web/icon-motion.js`（无依赖，WAAPI + 33 帧按精确曲线采样）：6 个侧栏导航项对应图标使用 Pop（320ms），顶栏设置齿轮按自身 8 齿对称性 Spin(-45°)（420ms）；监听整行控件 `pointerenter`（与 Argus 的 icon_probe 一样按控件而非仅图标触发），重入会取消旧动画重新播放，离开不打断，`prefers-reduced-motion: reduce` 下不启动；`taste.css` 给 `.tab svg, .topgear svg` 设 `transform-origin:50% 50%; transform-box:fill-box`。
+- CDP 实测（预览代理 8796）：7 个控件绑定成功；悬停侧栏项 mid 帧 `matrix(1.133,0,0,1.133)`、320ms、33 关键帧，结束后 `none`；悬停整行使图标触发；连续进入重启动画（仅 1 个活跃动画、currentTime≈33ms）；齿轮 mid 帧 `matrix(0.742,-0.670,…)` 420ms；reduce 下 `getAnimations().length==0`；9 项全 PASS。截图 `D:\Temp\sf-ui-motion\hover-proc-mid.png`、`hover-gear-mid.png`。
+- 版本 v2026.12.22.2。
+
 ## v2026.12.22.1（2026-12-22）
 
 ### 界面按 taste 规范再优化（新增 taste.css 视觉层）
