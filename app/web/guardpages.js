@@ -377,7 +377,11 @@
   /* ============================================================
      二、启动与登录项
      ============================================================ */
-  let SU = { data: null, loading: false, busy: false, q: '', kind: 'all', issue: false, showMs: false, fetchedAt: 0 };
+  let SU = { data: null, loading: false, busy: false, q: '', kind: 'all', issue: false, showMs: false, fetchedAt: 0, gen: 0, refreshing: false };
+
+  function _suCancelFollow() {
+    if (SU.staleTimer) { clearTimeout(SU.staleTimer); SU.staleTimer = 0; }
+  }
 
   const SU_RISK = {
     risk: { cls: 'risk', plain: '可疑', pro: '高风险' },
@@ -549,27 +553,33 @@
     }
   }
 
-  async function suFetch(force) {
-    if (SU.loading) return;
-    SU.loading = true;
-    suRender();
+  async function suFetch(force, bg) {
+    // bg=true 是秒开缓存后的静默追拉：不置 loading、不禁用按钮、也不显示「正在读取」，
+    // 并且带 generation 校验——期间用户做了信任/禁用操作就丢弃这次旧结果，避免把刚改的状态盖回去。
+    if (SU.loading || (bg && SU.refreshing)) return;
+    const g = SU.gen;
+    if (bg) SU.refreshing = true;
+    else { SU.loading = true; suRender(); }
     let followUp = false;
     try {
       const r = await fetch('/api/startup/list' + (force ? '?force=1' : ''), { headers: { 'Accept': 'application/json' } });
       const d = await r.json();
       if (d && d.ok) {
-        SU.data = d;
-        SU.fetchedAt = Date.now();
-        followUp = !!d.stale;   // 秒开的是缓存：4.5 秒后自动再拉一次后台刷新好的最新结果
-      } else { toast((d && d.msg) || TX('读取启动项失败', '读取启动项失败'), 'err'); }
-    } catch (e) { toast(TX('读取启动项失败', '读取启动项失败'), 'err'); }
-    SU.loading = false;
-    suRender();
+        if (!bg || SU.gen === g) {
+          SU.data = d;
+          SU.fetchedAt = Date.now();
+          followUp = !!d.stale;   // 秒开的是缓存：4.5 秒后再静默追拉一次后台刷新好的最新结果
+        }
+      } else if (!bg) { toast((d && d.msg) || TX('读取启动项失败', '读取启动项失败'), 'err'); }
+    } catch (e) { if (!bg) toast(TX('读取启动项失败', '读取启动项失败'), 'err'); }
+    if (bg) SU.refreshing = false; else SU.loading = false;
+    if (!bg) suRender();
+    else if (SU.gen === g) suRender();
     if (followUp && !SU.busy) {
-      if (SU.staleTimer) clearTimeout(SU.staleTimer);
+      _suCancelFollow();
       SU.staleTimer = setTimeout(() => {
         SU.staleTimer = 0;
-        if (!SU.loading && !SU.busy) suFetch(false);
+        if (!SU.loading && !SU.busy) suFetch(false, true);
       }, 4500);
     }
   }
@@ -620,7 +630,7 @@
       done = !!(r && r.ok);
     } catch (e) { toast(TX('操作请求失败', '操作请求失败'), 'err'); }
     SU.busy = false;
-    if (done) await suFetch(true); else suRender();
+    if (done) { _suCancelFollow(); SU.gen++; await suFetch(true); } else suRender();
     try { poll(); } catch (e) { /* 忽略 */ }
   }
 
@@ -637,8 +647,10 @@
     if (!ok) return;
     SU.busy = true;
     suRender();
+    let restored = false;
     try {
       const r = await api('/api/startup/restore_all', {});
+      restored = !!(r && r.ok);
       let msg = (r && r.msg) || '';
       if (r && Array.isArray(r.failed) && r.failed.length) {
         msg = (msg ? msg + '；' : '') + TX('未恢复：', '未恢复：') + clip(r.failed.slice(0, 3).join('；'), 160);
@@ -646,6 +658,7 @@
       toast(msg || (r && r.ok ? TX('已恢复', '已恢复') : TX('恢复失败', '恢复失败')), r && r.ok ? 'ok' : 'err');
     } catch (e) { toast(TX('恢复请求失败', '恢复请求失败'), 'err'); }
     SU.busy = false;
+    if (restored) { _suCancelFollow(); SU.gen++; }
     await suFetch(true);
     try { poll(); } catch (e) { /* 忽略 */ }
   }
@@ -700,6 +713,8 @@
       const r = await api('/api/startup/trust', { id: id, trust: trust });
       if (r && r.ok) {
         if (r.list) { SU.data = r.list; SU.fetchedAt = Date.now(); }
+        _suCancelFollow();
+        SU.gen++;
         toast(r.msg || TX('已更新', '已更新'), 'ok');
       } else {
         toast((r && r.msg) || TX('操作失败', '操作失败'), 'err');

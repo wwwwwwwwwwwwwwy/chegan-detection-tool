@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "f91e29fefeb10fb79fc52a9535737723d87c2a8c6003412f6080d13824bb0320",
+      "sha256": "d56cc92b5ecb851b9f5f59a65d28b98803a73fe6c447c68215995e65c44e6d08",
       "size": 2415
     },
     {
@@ -277,8 +277,8 @@
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "04b09b7353e11a0c1b87dd2e6fdc83e82c3039533659d0aa3713b87a9df6468f",
-      "size": 46598
+      "sha256": "8cca65900395904f40a414612af19c114e9f3462f554014164cea77988b3bed0",
+      "size": 47407
     },
     {
       "path": "app/web/icon-motion.js",
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 告警去噪：计划任务告警自动跳过本工具自身/自愈任务、Windows SoftLanding 资讯任务、Microsoft Edge 更新任务；同一进程 PID 15 秒内只报一条（ETW / 短命进程 / 主扫描不再重复）。\n· 启动与登录项：脚本宿主单独启动不再直接判可疑（改为「留意」，配合隐藏窗口/编码/临时目录/网络地址才判可疑）；本工具自身任务不计风险；新增「标为可信 / 取消信任」（只记在本机，命令被改过自动失效）；页面预热 + 磁盘缓存，首次打开秒开。\n· 规则页旧体检模块移除，只保留 Sysmon / 持久化 / 自愈任务等增强组件；体检与修复集中在「一键体检」。\n· 一键体检：Defender 排除项展开显示具体路径/进程/扩展名；Windows 更新改用最近补丁日期（不再显示未知）；新增最近修复记录与可撤销条数。",
-  "published_at": "2026-12-28T05:52:14Z",
+  "notes": "· 修复 v2026.12.28.1 启动项秒开后的静默追拉：不再在追拉期间锁住按钮，也不会把刚做的「标为可信 / 禁用 / 恢复」状态盖回去（独立 bg 模式 + 代际校验）。",
+  "published_at": "2026-12-28T06:06:48Z",
   "schema": 1,
-  "sig_v2": "MKVxKmrxZCtT11+INKvoOo30D53q3jMXg+nGyHjTUV2Lvg5Y1n2GnWdH8XUdDLnLgeJsun/GZGb9fLhf1127Bw==",
-  "tag": "v2026.12.28.1",
-  "version": "2026.12.28.1"
+  "sig_v2": "QFl5ThIqcuwt0KQzbBJUHGgBGwx8uHy2iBfcP5Fy0spGFaYRp/Bt7a1EVvV4gAZUIKsA7gTKZo37nHdAInj/DA==",
+  "tag": "v2026.12.28.2",
+  "version": "2026.12.28.2"
 }
