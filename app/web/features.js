@@ -1448,34 +1448,6 @@
     });
     const saBoxEl = q('#saBox');
     if (saBoxEl) saBoxEl.addEventListener('click', async (e) => {
-      if (e.target.closest('#btnSysAuditRun')) {
-        e.preventDefault();
-        if (_fgBusy) return;
-        _fgBusy = true;
-        _fgToast('正在安全体检...', 'ok');
-        try {
-          const r = await api('/api/sysaudit/run', {});
-          _fgToast((r && r.msg) || '体检完成', r && r.ok ? 'ok' : 'err');
-        } catch (err) { _fgToast('体检请求失败', 'err'); }
-        _fgBusy = false;
-        try { await poll(); } catch (err) {}
-        return;
-      }
-      const fx = e.target.closest('[data-fix]');
-      if (fx) {
-        e.preventDefault();
-        if (_fgBusy) return;
-        const fid = fx.getAttribute('data-fix') || '';
-        if (!confirm('执行安全修复项：' + fid + '？\n（仅修改白名单内的安全设置；可撤销项见提示）')) return;
-        _fgBusy = true;
-        try {
-          const r = await api('/api/sysaudit/fix', { fix_id: fid });
-          _fgToast((r && r.msg) || (r && r.ok ? '已修复' : '修复失败'), r && r.ok ? 'ok' : 'err');
-        } catch (err) { _fgToast('修复请求失败', 'err'); }
-        _fgBusy = false;
-        try { await poll(); } catch (err) {}
-        return;
-      }
       if (e.target.closest('#btnSysmonInstall')) {
         e.preventDefault();
         if (_fgBusy) return;
@@ -1578,25 +1550,17 @@
       fgBox.innerHTML = h;
     }
     const saBox = q('#saBox'), saCnt = q('#saCount');
-    const au = en.sysaudit || {}, ac = au.counts || {};
     const sy = en.sysmon || {}, ps = en.persist || {}, sg = en.system_guard || {};
-    if (saCnt) saCnt.textContent = au.checked_at ? `风险 ${ac.risk || 0} · 提醒 ${ac.warn || 0}` : '';
+    if (saCnt) saCnt.textContent = 'Sysmon ' + (sy.installed ? (sy.running ? '运行中' : '未运行') : '未安装') + ' · 持久化 ' + (ps.initialized ? '已建基线' : '待扫描');
     if (saBox) {
-      let h = `<div class="wcard"><div class="wacts" style="margin-top:0"><button class="btn primary" id="btnSysAuditRun">重新体检</button> <span class="wsub">只读检查 Defender、SmartScreen、防火墙、RDP、445、UAC、Office 宏、WSH、HVCI、安全启动、更新与 Defender 排除项。${au.checked_at_str ? '上次：' + _fgEsc(au.checked_at_str) : ''}</span></div>`;
-      const items = au.items || [];
-      if (items.length) {
-        h += `<table class="wtable"><thead><tr><th>检查项</th><th>状态</th><th>详情</th><th class="wact">修复</th></tr></thead><tbody>` +
-          items.map((it) => `<tr><td><div class="wlabel">${_fgEsc(it.name || it.id || '')}</div></td><td class="wsub">${_fgEsc({ ok: '正常', warn: '提醒', risk: '风险', info: '信息', unknown: '未知' }[it.status] || it.status || '')}</td><td><div class="wsub">${_fgEsc(it.detail || '')}</div></td><td class="wact">${it.fix_id ? `<button class="btn mini" data-fix="${_fgEsc(it.fix_id)}">修复</button>` : ''}</td></tr>`).join('') +
-          `</tbody></table>`;
-      } else h += `<div class="wnone">尚未完成体检；点击「重新体检」。</div>`;
-      h += `</div>`;
-      h += `<div class="wcard"><div class="wsub"><b>Sysmon 增强（可选，微软签名）</b>：${sy.installed ? ('已安装 · ' + (sy.running ? '运行中' : '未运行') + (sy.service && sy.service.name ? ' · 服务 ' + _fgEsc(sy.service.name) : '')) : '未安装'}。补充短命进程、远程线程、WMI 持久化、驱动加载与 DNS 查询等高信号事件。${sy.last_error ? ' 错误：' + _fgEsc(sy.last_error) : ''}</div><div class="wacts">${sy.installed ? `<button class="btn" id="btnSysmonUninstall">卸载 Sysmon</button>` : `<button class="btn" id="btnSysmonInstall">安装 Sysmon（可选）</button>`}</div>${Object.keys(sy.event_counts || {}).length ? `<div class="wsub">事件计数：${_fgEsc(Object.entries(sy.event_counts).slice(0, 6).map(([k, v]) => k + '=' + v).join(' · '))}</div>` : ''}</div>`;
+      let h = `<div class="wcard"><div class="wsub"><b>Sysmon 增强（可选，微软签名）</b>：${sy.installed ? ('已安装 · ' + (sy.running ? '运行中' : '未运行') + (sy.service && sy.service.name ? ' · 服务 ' + _fgEsc(sy.service.name) : '')) : '未安装'}。补充短命进程、远程线程、WMI 持久化、驱动加载与 DNS 查询等高信号事件。${sy.last_error ? ' 错误：' + _fgEsc(sy.last_error) : ''}</div><div class="wacts">${sy.installed ? `<button class="btn" id="btnSysmonUninstall">卸载 Sysmon</button>` : `<button class="btn" id="btnSysmonInstall">安装 Sysmon（可选）</button>`}</div>${Object.keys(sy.event_counts || {}).length ? `<div class="wsub">事件计数：${_fgEsc(Object.entries(sy.event_counts).slice(0, 6).map(([k, v]) => k + '=' + v).join(' · '))}</div>` : ''}</div>`;
       const pc = ps.counts || {};
-      h += `<div class="wcard"><div class="wsub"><b>持久化面扩展</b>：${ps.initialized ? '已建立基线' : '等待首次扫描'}。Run/RunOnce ${pc.run || 0} · 启动文件夹 ${pc.startup || 0} · HKCU COM 覆盖 ${pc.com || 0} · 浏览器扩展 ${pc.browser_ext || 0} · IFEO ${pc.ifeo || 0} · WMI 消费者 ${pc.wmi_consumers || 0} · BITS ${pc.bits || 0}${ps.last_error ? ' 错误：' + _fgEsc(ps.last_error) : ''}</div><div class="wacts"><button class="btn mini" id="btnPersistScan">立即重扫持久化</button></div>`;
+      h += `<div class="wcard"><div class="wsub"><b>持久化面基线</b>：${ps.initialized ? '已建立基线' : '等待首次扫描'}。Run/RunOnce ${pc.run || 0} · 启动文件夹 ${pc.startup || 0} · HKCU COM 覆盖 ${pc.com || 0} · 浏览器扩展 ${pc.browser_ext || 0} · IFEO ${pc.ifeo || 0} · WMI 消费者 ${pc.wmi_consumers || 0} · BITS ${pc.bits || 0}${ps.last_error ? ' 错误：' + _fgEsc(ps.last_error) : ''}</div><div class="wacts"><button class="btn mini" id="btnPersistScan">立即重扫持久化</button></div>`;
       const pf = (ps.findings || []).slice(0, 8);
       if (pf.length) h += pf.map((f) => `<div class="wsub">[${_fgEsc(f.rule_id || '')}] ${_fgEsc(f.title || '')}：${_fgEsc(f.evidence || '')}</div>`).join('');
       h += `</div>`;
       h += `<div class="wcard"><div class="wsub"><b>SYSTEM 兜底自愈任务</b>：${sg.installed ? '已安装（开机 + 每分钟）' : '未安装'}${sg.config_ok ? '' : ' · 配置缺失'}${sg.last_log ? ' · 最近：' + _fgEsc(sg.last_log) : ''}</div><div class="wnote">用户级自愈任务被禁用/删除时，SYSTEM 任务会用备份 XML 重建并触发它；普通权限无法结束 SYSTEM 进程。</div></div>`;
+      h += `<div class="wnote">安全体检与一键修复已移到左侧「一键体检」页；启动项与登录项管理在「开机自启管理」页，这里只保留可选增强组件。</div>`;
       saBox.innerHTML = h;
     }
     const bBox = q('#boundaryBox'), bCnt = q('#boundaryCount');

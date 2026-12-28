@@ -91,9 +91,10 @@
   function blSig(r) {
     if (!r || typeof r !== 'object') return '';
     const c = r.counts || {}, u = r.undo || {};
-    const its = (r.items || []).map((x) => (x.id || '') + ':' + (x.status || '') + ':' + (x.fix_id ? 1 : 0)).join(',');
+    const its = (r.items || []).map((x) => (x.id || '') + ':' + (x.status || '') + ':' + (x.fix_id ? 1 : 0) + ':' + ((x.extra || []).length)).join(',');
+    const hist = (r.history || []).map((x) => (x.time || '') + ':' + (x.items || 0)).join(',');
     return [r.checked_at || 0, c.ok || 0, c.warn || 0, c.risk || 0, c.info || 0, c.unknown || 0, its,
-      u.count || 0, (u.last && u.last.time) || '', r.admin ? 1 : 0].join('|');
+      u.count || 0, (u.last && u.last.time) || '', hist, r.admin ? 1 : 0].join('|');
   }
 
   let BL = { filter: 'all', res: null, sig: '', busy: false };
@@ -145,7 +146,8 @@
     if (u.available && u.last) {
       const undoLine = TX('上次修复：', '最近一次修复：') + '<b>' + esc(u.last.label || '') + '</b>' +
         (u.last.time ? '（' + esc(u.last.time) + '）' : '') +
-        TX(' · 可撤销，还原为修复前的原值', ' · 支持撤销还原');
+        TX(' · 可撤销，还原为修复前的原值', ' · 支持撤销还原') +
+        ((u.count || 0) > 0 ? TX(' · 共 ' + u.count + ' 条可撤销记录', ' · 共 ' + u.count + ' 条可撤销记录') : '');
       h += '<div class="bl-undo"><span>' + undoLine + '</span>' +
         '<button class="btn mini" id="blUndo" type="button"' + lock + '>' + esc(TX('撤销上次修复', '撤销上次修复')) + '</button></div>';
     }
@@ -172,18 +174,34 @@
         const fixLabel = it.fix_id
           ? (it.fix_id === 'defender_enforce' ? TX('强制开启 Defender', '强制启用 Defender') : TX('一键修复', '修复'))
           : '';
+        let extraHtml = '';
+        if (Array.isArray(it.extra) && it.extra.length) {
+          const show = it.extra.slice(0, 10);
+          extraHtml = '<ul class="bl-extra">' + show.map((x) => '<li>' + esc(x) + '</li>').join('') +
+            (it.extra.length > show.length ? '<li class="bl-extra-more">…' + esc(TX('还有 ' + (it.extra.length - show.length) + ' 项', '另有 ' + (it.extra.length - show.length) + ' 项')) + '</li>' : '') +
+            '</ul>';
+        }
         h += '<article class="bl-item" data-st="' + st + '">' +
           '<div class="bl-ic" aria-hidden="true">' + (BL_ICO[st] || BL_ICO.unknown) + '</div>' +
           '<div class="bl-body"><div class="bl-top"><span class="bl-name">' + esc(it.name || it.id || '') + '</span>' +
           '<span class="bl-tag ' + st + '">' + esc(BL_ST[st] || st) + '</span>' +
           (it.fix_id ? '<span class="bl-fixflag">' + esc(TX('可修复', '可修复')) + '</span>' : '') + '</div>' +
-          '<p class="bl-detail">' + esc(it.detail || '') + '</p>' +
+          '<p class="bl-detail">' + esc(it.detail || '') + '</p>' + extraHtml +
           '<p class="bl-why">' + esc(whyTxt) + '</p></div>' +
           (it.fix_id ? '<div class="bl-act"><button class="btn mini primary" type="button" data-blfix="' + esc(it.fix_id) + '"' + lock + '>' + esc(fixLabel) + '</button></div>' : '') +
           '</article>';
       });
     }
     h += '</div>';
+    const hist = Array.isArray(r.history) ? r.history : [];
+    if (hist.length) {
+      h += '<div class="bl-hist"><div class="bl-hist-head"><b>' + esc(TX('最近修复记录', '最近修复记录')) + '</b>' +
+        '<span>' + esc(TX('共 ' + hist.length + ' 批；每次「撤销上次修复」撤回最近一批，可连续撤销', '共 ' + hist.length + ' 批；撤销按批次倒序执行')) + '</span></div><ul>' +
+        hist.slice(0, 6).map((x) => '<li><span class="bl-hist-t">' + esc(x.time || '') + '</span><span class="bl-hist-l">' + esc(x.label || '') + '</span>' +
+          (x.items > 1 ? '<em>' + esc(TX(x.items + ' 项', x.items + ' 项')) + '</em>' : '') + '</li>').join('') +
+        (hist.length > 6 ? '<li class="bl-extra-more">…' + esc(TX('还有 ' + (hist.length - 6) + ' 批更早的记录', '另有 ' + (hist.length - 6) + ' 批更早记录')) + '</li>' : '') +
+        '</ul></div>';
+    }
     root.innerHTML = h;
 
     const badge = q('#tabBaselineCount');
@@ -418,6 +436,7 @@
     let tags = '';
     if (off) tags += '<span class="su-tag off">' + esc(TX('已禁用', '已禁用')) + '</span>';
     if (prot) tags += '<span class="su-tag prot" title="' + esc(it.protected_reason || '') + '">' + esc(TX('受保护', '受保护')) + '</span>';
+    if (it.trusted) tags += '<span class="su-tag trust" title="' + esc(TX('你标记为可信的条目，不再计入风险 / 提醒；命令被改过后自动失效', '已标记可信；命令变更后失效')) + '">' + esc(TX('已信任', '可信')) + '</span>';
     const sub = (it.location || it.source || '') +
       (it.kind === 'service' && it.svc_name && it.svc_name !== name ? ' · ' + it.svc_name : '');
     const disabledLine = (!off && it.disabled_at) ? '' : (off && it.disabled_at
@@ -435,6 +454,14 @@
     } else {
       act = '<button class="btn mini su-disable" type="button" data-sutoggle="1" data-id="' + esc(it.id) + '" data-en="0"' + lock + '>' + esc(TX('禁用', '禁用')) + '</button>';
     }
+    let trustBtn = '';
+    if (it.manageable && !prot) {
+      if (it.trusted) {
+        trustBtn = '<button type="button" class="su-trustbtn" data-sutrust="1" data-id="' + esc(it.id) + '" data-trust="0"' + lock + '>' + esc(TX('取消信任', '取消信任')) + '</button>';
+      } else if (it.risk === 'risk' || it.risk === 'warn') {
+        trustBtn = '<button type="button" class="su-trustbtn" data-sutrust="1" data-id="' + esc(it.id) + '" data-trust="1"' + lock + '>' + esc(TX('标为可信', '标为可信')) + '</button>';
+      }
+    }
 
     return '<tr class="' + (off ? 'is-off' : '') + '">' +
       '<td><div class="su-nm"><b>' + esc(name) + '</b>' + tags + '</div>' +
@@ -442,7 +469,7 @@
       '<td><div class="su-cmd" title="' + esc(cmd) + '">' + esc(clip(cmd, 320)) + '</div></td>' +
       '<td>' + suSigHtml(it) + '</td>' +
       '<td><span class="su-risk ' + rk.cls + '">' + esc(isPlain() ? rk.plain : rk.pro) + '</span>' +
-      (reason ? '<div class="su-reason">' + esc(reason) + '</div>' : '') + '</td>' +
+      (reason ? '<div class="su-reason">' + esc(reason) + '</div>' : '') + trustBtn + '</td>' +
       '<td class="act">' + act + '</td></tr>';
   }
 
@@ -471,18 +498,23 @@
     if (note) {
       if (SU.loading) {
         note.className = 'su-note';
-        note.textContent = TX('正在读取启动项…会查询计划任务、启动文件夹和文件签名，通常需要几秒。', '正在枚举启动项、计划任务与签名，通常需要数秒。');
+        note.textContent = d
+          ? TX('已显示上次结果，正在后台更新最新状态…', '已显示缓存结果，正在后台更新最新状态…')
+          : TX('正在读取启动项…会查询计划任务、启动文件夹和文件签名，通常需要几秒。', '正在枚举启动项、计划任务与签名，通常需要数秒。');
       } else if (!d) {
         note.className = 'su-note';
         note.textContent = '';
       } else {
         const hiddenMs = items.filter((x) => x.kind === 'service' && x.microsoft).length;
+        const trustedN = c.trusted || 0;
         note.className = 'su-note';
-        note.textContent = isPlain()
+        note.textContent = (isPlain()
           ? '共 ' + items.length + ' 项' + (SU.showMs ? '' : '（已折叠 ' + hiddenMs + ' 个微软自带服务，勾选「显示微软服务」可展开）') +
-            '。来源：注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / COM 登录点。禁用只改启动开关、不删文件，可随时恢复；系统自带服务、本工具自身任务和只读登录点不提供禁用。'
+            (trustedN ? '，已信任 ' + trustedN + ' 项（不计入风险 / 提醒）' : '') +
+            '。来源：注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / COM 登录点。禁用只改启动开关、不删文件，可随时恢复；系统自带服务、本工具自身任务和只读登录点不提供禁用。自用脚本可在「评估」列点「标为可信」（只记在本机，不改系统设置）。'
           : '共 ' + items.length + ' 项' + (SU.showMs ? '' : '（已折叠 ' + hiddenMs + ' 个 Microsoft 服务，勾选「包含 Microsoft 服务」展开）') +
-            '。来源：Run/RunOnce、Startup 目录、登录触发计划任务、StartupType=2 服务与 Winlogon/IFEO/WMI/COM 登录点。禁用仅切换启动状态并记录原始值，不删除文件；系统服务、本工具自身任务与只读登录点受保护。';
+            (trustedN ? '，已信任 ' + trustedN + ' 项' : '') +
+            '。来源：Run/RunOnce、Startup 目录、登录触发计划任务、StartupType=2 服务与 Winlogon/IFEO/WMI/COM 登录点。禁用仅切换启动状态并记录原始值，不删除文件；系统服务、本工具自身任务与只读登录点受保护；可管理项支持按指纹标记可信。');
       }
     }
     if (!list) return;
@@ -521,18 +553,30 @@
     if (SU.loading) return;
     SU.loading = true;
     suRender();
+    let followUp = false;
     try {
       const r = await fetch('/api/startup/list' + (force ? '?force=1' : ''), { headers: { 'Accept': 'application/json' } });
       const d = await r.json();
-      if (d && d.ok) { SU.data = d; SU.fetchedAt = Date.now(); }
-      else { toast((d && d.msg) || TX('读取启动项失败', '读取启动项失败'), 'err'); }
+      if (d && d.ok) {
+        SU.data = d;
+        SU.fetchedAt = Date.now();
+        followUp = !!d.stale;   // 秒开的是缓存：4.5 秒后自动再拉一次后台刷新好的最新结果
+      } else { toast((d && d.msg) || TX('读取启动项失败', '读取启动项失败'), 'err'); }
     } catch (e) { toast(TX('读取启动项失败', '读取启动项失败'), 'err'); }
     SU.loading = false;
     suRender();
+    if (followUp && !SU.busy) {
+      if (SU.staleTimer) clearTimeout(SU.staleTimer);
+      SU.staleTimer = setTimeout(() => {
+        SU.staleTimer = 0;
+        if (!SU.loading && !SU.busy) suFetch(false);
+      }, 4500);
+    }
   }
 
   function suOpen() {
-    if (!SU.data) suFetch(true);
+    // 首次打开不强制重扫：后端会用磁盘缓存秒开并后台刷新；只有「刷新」按钮与禁用/启用后才强制重扫
+    if (!SU.data) suFetch(false);
     else if (Date.now() - SU.fetchedAt > 60000) suFetch(false);
     else suRender();
   }
@@ -626,9 +670,43 @@
     pane.addEventListener('click', (e) => {
       if (e.target.closest('#suRefresh')) { if (!SU.busy && !SU.loading) suFetch(true); return; }
       if (e.target.closest('#suRestoreAll')) { suRestoreAll(); return; }
+      const tb = e.target.closest('button[data-sutrust]');
+      if (tb && !tb.disabled) { suTrust(tb); return; }
       const b = e.target.closest('button[data-sutoggle]');
       if (b && !b.disabled) suToggle(b);
     });
+  }
+
+  async function suTrust(btn) {
+    if (SU.busy || SU.loading || !SU.data) return;
+    const id = btn.getAttribute('data-id') || '';
+    const trust = btn.getAttribute('data-trust') === '1';
+    const it = (SU.data.items || []).find((x) => x.id === id);
+    if (!it) { toast(TX('找不到这个条目，请刷新列表', '条目不存在，请刷新列表'), 'err'); return; }
+    const name = it.name || it.svc_name || it.task_full || '';
+    const ok = await confirmBox({
+      title: trust ? TX('把这个启动项标记为可信？', '将该启动项标记为可信？') : TX('取消信任这个启动项？', '取消该启动项的信任？'),
+      body: (trust
+        ? '<p>' + esc(TX('标为可信后，它不再计入「可疑 / 需要留意」，但不会被禁用、也不会删除任何文件；如果以后命令被改过，信任会自动失效。', '标记可信后不再计入风险 / 警告统计，不禁用、不删除；命令变更后信任自动失效。')) + '</p>'
+        : '<p>' + esc(TX('取消信任后，会按原始评估重新计入风险 / 提醒。', '取消信任后恢复原始评估并重新计入风险 / 警告。')) + '</p>') +
+        '<div class="bl-cf-box"><b>' + esc(name) + '</b><br>' + esc(it.location || it.source || '') +
+        '<br><code>' + esc(clip(it.command || '', 220)) + '</code></div>',
+      okText: trust ? TX('标为可信', '标为可信') : TX('取消信任', '取消信任'), danger: false,
+    });
+    if (!ok) return;
+    SU.busy = true;
+    suRender();
+    try {
+      const r = await api('/api/startup/trust', { id: id, trust: trust });
+      if (r && r.ok) {
+        if (r.list) { SU.data = r.list; SU.fetchedAt = Date.now(); }
+        toast(r.msg || TX('已更新', '已更新'), 'ok');
+      } else {
+        toast((r && r.msg) || TX('操作失败', '操作失败'), 'err');
+      }
+    } catch (e) { toast(TX('操作请求失败', '操作请求失败'), 'err'); }
+    SU.busy = false;
+    suRender();
   }
 
   /* ============================================================

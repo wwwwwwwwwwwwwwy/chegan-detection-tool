@@ -15,6 +15,40 @@
 
 ---
 
+## v2026.12.28.1（2026-12-28）
+
+### 告警去噪 / 启动项信任与判定调优 / 启动项页秒开 / 规则页去重 / 一键体检细节
+
+**一、告警去噪**
+- `app/persist.py` 新增 `_task_noise()`：计划任务新增 / 修改（PS010 / PS011）与首轮基线里跳过三类系统噪声——本工具自身及自愈任务（`SilverFoxSentinel*`）、Windows SoftLanding（Spotlight/资讯建议，按内容生成的空动作 COM 处理任务）、Microsoft Edge / EdgeUpdate 自带更新与体验任务（`platform_experiences_helper` 等微软签名程序）。
+- `app/server.py` 的 `_push_alert`：同一 PID 在 15 秒内已被 ETW 内核事件或 200ms 短命进程观察器报过时，后续主扫描 / 内存扫描 / 另一路再报一律跳过（此前只做了「快观察让 ETW」，反向会出双份）；插入告警时加锁。
+
+**二、启动与登录项：风险评估调优 + 信任 / 忽略**
+- 风险判定拆成两级：`_RISKY_HARD_RE`（隐藏窗口 `-WindowStyle Hidden` / `-w hidden`、编码参数 `-enc` / `-EncodedCommand`、`FromBase64String`、`AppData\Local\Temp`、`Windows\Temp`、`Users\Public`、`http(s)://`）→ 可疑；`_SCRIPT_HOST_RE`（powershell / pwsh / wscript / cscript / mshta / rundll32 / regsvr32 / `cmd /c`）单独出现 → 留意（自用脚本启动很常见，只有配合高危特征才判可疑）。
+- 本工具自身任务（受保护）不再计入风险 / 提醒统计，`risk=ok` 且注明「本工具自身任务（受保护，不计入风险）」。
+- 新增「标为可信 / 取消信任」：`startup_trust.json` 存在用户数据目录，按 `kind|name|command` 指纹绑定（命令被改过信任自动失效）；后端 `set_trust()` 基于 `risk_base` 即时叠加并重算 counts / 排序，不重扫；不需要管理员权限。API：`POST /api/startup/trust {id, trust}`。
+- 页面：风险 / 提醒行在「评估」列显示「标为可信」，已信任行显示「已信任」标签 + 「取消信任」，说明栏显示已信任数量并说明只记在本机、不改系统设置。
+
+**三、启动项页秒开（预热 + 磁盘缓存）**
+- `app/startupmgr.py`：每次扫描后写 `startup_cache.json`（用户数据目录）；`list_items(force=False)` 内存缓存过期后若磁盘缓存 < 15 分钟，立即返回缓存（`cached=True, stale=True`）并后台线程重扫（8 秒节流）；`force=True`（刷新按钮 / 禁用启用后）仍同步重扫。
+- `app/server.py`：服务启动 6 秒后后台预热线程 `startupmgr.prewarm()`；前端首次打开用非强制请求、收到 `stale` 后 4.5 秒自动再拉一次最新结果；加载已有数据时提示「已显示上次结果，正在后台更新最新状态…」。
+- 实测：磁盘缓存命中 0.008s（原同步扫描 3.6~3.9s）。
+
+**四、规则页旧模块去重**
+- 删除「规则与 IOC」页里旧的体检表格 / 修复按钮 / 重体检按钮（`#saBox` 只保留 Sysmon、持久化基线、SYSTEM 兜底三张卡），标题改为「系统增强组件（Sysmon / 持久化 / 自愈任务）」，并注明安全体检在「一键体检」、启动项管理在「开机自启管理」；`features.js` 清理对应死事件分支。
+
+**五、一键体检细节**
+- Defender 排除项明细：`defguard._QUERY_SCRIPT` 输出 `exclusion_list`（路径 / 进程 / 扩展名，过滤非管理员时的 "Must be an administrator" 占位串），server 存入 `defguard_state.exclusion_list`，体检项 `defender_exclusions` 带 `extra` 列表，页面在详情下逐条列出（最多 10 条 + 剩余数）。
+- Windows 更新：注册表 `LastSuccessTime` 缺失时回退 `Get-HotFix` 最新补丁日期（`winapi.run_ps`，6 小时内存缓存），本机由「未知」变为「最近补丁 KB… 安装于 2026-12-14（约 14 天前）」。
+- 修复历史：`sysaudit.history()` 按批次归并最近 8 条修复记录，`full_audit` 附带 `history`；页面底部显示「最近修复记录」（时间 + 标签 + 批内项数），撤销栏显示「共 N 条可撤销记录」。
+
+**验证**
+- `tools/test_free_enhancements.py` 新增 23 项断言（噪声过滤、同 PID 去重、更新回退三分支、排除项明细、修复历史、风险判定三分支、信任开/关/指纹失效、自身任务不计风险、磁盘缓存秒开）并 ALL PASS。
+- `startupmgr._ps_json` 改走 `winapi.run_ps`（登记自家子进程并放进 Job），后台预热与页面刷新调起的 PowerShell 不会被本工具误报，也不留孤儿进程。
+- `guard_preview.py`（隔离数据目录的预览代理 + 无头 Edge）71 项全 PASS：含排除项明细、修复历史、信任/取消信任、规则页去重、三档宽度与深浅主题。
+- live：待部署后记录（真实修复→撤销往返、启动项秒开与信任 UI、规则页去重、热点告警验证）。
+- 版本 v2026.12.28.1。
+
 ## v2026.12.22.5（2026-12-22）
 
 ### 启动与登录项：只列可疑 COM 覆盖，不再把正常软件的用户级 COM 注册标成「需要留意」

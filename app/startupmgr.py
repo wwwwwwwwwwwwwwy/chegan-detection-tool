@@ -35,11 +35,16 @@ _CACHE = {"ts": 0.0, "data": None}
 _LOCK = threading.RLock()
 _SIG_CACHE: dict[str, tuple] = {}
 _SIG_LOCK = threading.Lock()
-_RISKY_RE = re.compile(
-    r"(powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|cmd(\.exe)?[\"']?\s*/c|"
-    r"-enc(odedcommand)?\b|-windowstyle\s+hidden|frombase64string|"
-    r"\\appdata\\local\\temp\\|\\windows\\temp\\|https?://)", re.I
+_RISKY_HARD_RE = re.compile(
+    r"(-enc(odedcommand)?\b|-windowstyle\s+hidden|-w\s+hidden\b|frombase64string|"
+    r"\\appdata\\local\\temp\\|\\windows\\temp\\|\\users\\public\\|https?://)", re.I
 )
+_SCRIPT_HOST_RE = re.compile(
+    r"(powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|cmd(\.exe)?[\"']?\s*/c)", re.I
+)
+_RISKY_RE = re.compile(_RISKY_HARD_RE.pattern + "|" + _SCRIPT_HOST_RE.pattern, re.I)
+_DISK_TTL = 15 * 60.0
+_REFRESH_GATE = {"ts": 0.0}
 _USER_WRITABLE_RE = re.compile(
     r"^(?:[a-z]:\\)?(?:users\\[^\\]+\\(?:appdata|downloads|desktop|documents)|"
     r"programdata\\|users\\public\\|windows\\temp\\|temp\\)", re.I
@@ -160,14 +165,25 @@ def _is_user_writable(exe: str) -> bool:
 
 
 def _ps_json(script: str, timeout: int = 25):
-    """跑一段 PowerShell 并解析 JSON。脚本里只有常量，不拼用户输入。"""
-    ps = paths.system_exe(r"WindowsPowerShell\v1.0\powershell.exe")
+    """跑一段 PowerShell 并解析 JSON。脚本里只有常量，不拼用户输入。
+
+    优先走 winapi.run_ps：子进程 PID 登记进 _OWN_CHILDREN 并放进 Job，
+    不会被本工具自己误报成可疑 PowerShell，也不会在主进程退出后留下孤儿。
+    """
+    txt = ""
     try:
-        r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script],
-                           capture_output=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
-        txt = (r.stdout or b"").decode("mbcs", "replace")
+        import winapi
+        txt = winapi.run_ps(script, timeout=timeout) or ""
     except Exception:
-        return None
+        txt = ""
+    if not txt.strip():
+        ps = paths.system_exe(r"WindowsPowerShell\v1.0\powershell.exe")
+        try:
+            r = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script],
+                               capture_output=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+            txt = (r.stdout or b"").decode("mbcs", "replace")
+        except Exception:
+            return None
     i = txt.find("{")
     if i < 0:
         i = txt.find("[")
@@ -268,9 +284,16 @@ def _sig_info(exe: str, sigmap: dict) -> tuple:
 
 
 def _assess(cmd: str, exe: str, sigkind: str, publisher: str, exists: bool) -> tuple:
-    """返回 (risk, reason)。risk: risk / warn / ok / info。"""
-    if _RISKY_RE.search(str(cmd or "")):
-        return "risk", "启动命令使用脚本宿主 / 隐藏参数 / 临时目录或网络地址"
+    """返回 (risk, reason)。risk: risk / warn / ok / info。
+
+    2026-12-28 调优：脚本宿主 / 命令行解释器单独出现只算留意（很多自用脚本用它启动）；
+    只有同时命中隐藏窗口 / 编码参数 / 临时目录 / 公共目录 / 网络地址才判可疑。
+    """
+    c = str(cmd or "")
+    if _RISKY_HARD_RE.search(c):
+        return "risk", "启动命令包含隐藏窗口 / 编码参数 / 临时目录 / 网络地址等高危特征"
+    if _SCRIPT_HOST_RE.search(c):
+        return "warn", "通过脚本宿主或命令行解释器启动（单独出现只算留意；配合隐藏窗口 / 编码 / 临时目录 / 网络地址才判可疑）"
     if exe and not exists and not exe.lower().startswith(("http://", "https://")):
         return "warn", "指向的程序文件当前不存在"
     if sigkind == "forged":
@@ -549,13 +572,145 @@ def _collect_other(st: dict, persist_snapshot: dict | None) -> list:
     return out
 
 
+def _trust_file() -> str:
+    return os.path.join(paths.DATA_DIR, "startup_trust.json")
+
+
+def _disk_cache_file() -> str:
+    return os.path.join(paths.DATA_DIR, "startup_cache.json")
+
+
+def _load_trust() -> dict:
+    try:
+        with open(_trust_file(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get("items"), dict):
+            return d["items"]
+    except Exception:
+        pass
+    return {}
+
+
+def _save_trust(items_map: dict) -> bool:
+    p = _trust_file()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp.%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"items": items_map}, f, ensure_ascii=False)
+        os.replace(tmp, p)
+        return True
+    except Exception:
+        return False
+
+
+def _trust_fp(it: dict) -> str:
+    parts = [str(it.get(k) or "") for k in ("kind", "name", "command")]
+    return hashlib.sha1("|".join(parts).encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def _save_disk_cache(data: dict) -> None:
+    try:
+        p = _disk_cache_file()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp.%d" % os.getpid()
+        payload = {"ts": data.get("ts") or time.time(), "counts": data.get("counts") or {},
+                   "items": data.get("items") or [], "admin": bool(data.get("admin"))}
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+
+def _load_disk_cache() -> dict | None:
+    try:
+        with open(_disk_cache_file(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get("items"), list) and isinstance(d.get("counts"), dict):
+            return d
+    except Exception:
+        pass
+    return None
+
+
+def _refresh_async(persist_snapshot: dict | None = None) -> None:
+    """后台重扫一次（用于秒开旧缓存后自动更新）。8 秒内只起一个线程。"""
+    now = time.time()
+    with _LOCK:
+        if now - float(_REFRESH_GATE.get("ts") or 0.0) < 8.0:
+            return
+        _REFRESH_GATE["ts"] = now
+
+    def _work():
+        try:
+            list_items(force=True, persist_snapshot=persist_snapshot)
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_work, daemon=True, name="sf-startup-refresh").start()
+    except Exception:
+        pass
+
+
+def _apply_trust_overlay(data: dict, trust_map: dict | None = None) -> dict:
+    """按信任表重算条目的 risk/trusted 与 counts（不重扫，仅改传入的数据对象）。"""
+    if trust_map is None:
+        trust_map = _load_trust()
+    items = data.get("items") or []
+    for it in items:
+        if "risk_base" not in it:
+            it["risk_base"] = it.get("risk") or "ok"
+            it["risk_reason_base"] = it.get("risk_reason") or ""
+        rec = trust_map.get(it.get("id") or "")
+        if it.get("manageable") and (not it.get("protected")) and rec and rec.get("fp") == _trust_fp(it):
+            it["trusted"] = True
+            it["trusted_at"] = str(rec.get("time") or "")
+            it["risk"] = "ok"
+            it["risk_reason"] = "已标记为可信（" + (it["trusted_at"] or "手动") + "）"
+        else:
+            it["trusted"] = False
+            it.pop("trusted_at", None)
+            it["risk"] = it.get("risk_base") or "ok"
+            it["risk_reason"] = it.get("risk_reason_base") or ""
+    c = dict(data.get("counts") or {})   # 复制一份：别改到旧结果共享的 counts 字典
+    c["risk"] = len([x for x in items if x.get("risk") == "risk"])
+    c["warn"] = len([x for x in items if x.get("risk") == "warn"])
+    c["trusted"] = len([x for x in items if x.get("trusted")])
+    data["counts"] = c
+    order = {"risk": 0, "warn": 1, "info": 2, "ok": 3}
+    items.sort(key=lambda x: (order.get(x.get("risk"), 9), 0 if x.get("enabled") else 1,
+                              0 if not x.get("microsoft") else 1, x.get("source") or "", (x.get("name") or "").lower()))
+    return data
+
+
+def prewarm(persist_snapshot: dict | None = None) -> dict:
+    """服务启动后后台预热：扫一次并写磁盘缓存，用户首次打开启动项页即可秒开。"""
+    try:
+        return list_items(force=True, persist_snapshot=persist_snapshot)
+    except Exception:
+        return {"ok": False, "items": [], "counts": {}}
+
+
 def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dict:
     now = time.time()
     with _LOCK:
         if not force and _CACHE["data"] is not None and (now - _CACHE["ts"]) < _CACHE_TTL:
             d = dict(_CACHE["data"])
             d["cached"] = True
+            d["stale"] = False
             return d
+    if not force:
+        disk = _load_disk_cache()
+        if disk is not None:
+            age = now - float(disk.get("ts") or 0.0)
+            if 0 <= age < _DISK_TTL:
+                _refresh_async(persist_snapshot)
+                return {"ok": True, "ts": float(disk.get("ts") or now),
+                        "ts_str": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(disk.get("ts") or now))),
+                        "counts": disk.get("counts") or {}, "items": disk.get("items") or [],
+                        "cached": True, "stale": True, "refreshing": True, "admin": bool(disk.get("admin"))}
     ps = _ps_json(_TASKS_LNKS_PS, timeout=25)
     st = _load_state()
     with _LOCK:
@@ -583,6 +738,7 @@ def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dic
                 sig_paths.append(it["exe"])
         sigmap = _sig_lookup(sig_paths)
         sysroot = os.path.normcase(_sysroot())
+        trust_map = _load_trust()
         for it in items:
             if it.get("kind") == "service" and it.get("microsoft"):
                 it["sig"] = "ok"
@@ -595,6 +751,7 @@ def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dic
                     it["microsoft"] = True
             # 受保护项：系统自带/系统目录内服务、本工具自身与自愈任务，禁止在本页禁用
             prot_reason = ""
+            is_self_item = False
             if it.get("kind") == "service":
                 exe_n = os.path.normcase(it.get("exe") or "")
                 if it.get("microsoft") or (exe_n and exe_n.startswith(sysroot + os.sep)):
@@ -603,23 +760,27 @@ def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dic
                 blob = " ".join(str(it.get(k) or "") for k in ("name", "command", "task_full", "svc_name", "file"))
                 if _SELF_RE.search(blob):
                     prot_reason = "本工具自身或其自愈/守护任务，禁止在这里禁用"
+                    is_self_item = True
             it["protected"] = bool(prot_reason)
             it["protected_reason"] = prot_reason
             hint = it.pop("risk_hint", None)
             if hint:
                 it["risk"], it["risk_reason"] = hint
-                continue
-            exists = bool(it.get("exe")) and os.path.isfile(it["exe"]) if it.get("exe") else False
-            risk, reason = _assess(it.get("command") or "", it.get("exe") or "", it.get("sig") or "", it.get("publisher") or "", exists)
-            # 计划任务被禁用：风险仍按命令判断，但减少警报感
-            it["risk"] = risk
-            it["risk_reason"] = reason
+            else:
+                exists = bool(it.get("exe")) and os.path.isfile(it["exe"]) if it.get("exe") else False
+                risk, reason = _assess(it.get("command") or "", it.get("exe") or "", it.get("sig") or "", it.get("publisher") or "", exists)
+                it["risk"], it["risk_reason"] = risk, reason
             pub = it.get("publisher") or ""
             if it.get("kind") in ("run", "startup", "task"):
                 it["microsoft"] = "microsoft" in pub.lower()
-        order = {"risk": 0, "warn": 1, "info": 2, "ok": 3}
-        items.sort(key=lambda x: (order.get(x.get("risk"), 9), 0 if x.get("enabled") else 1,
-                                  0 if not x.get("microsoft") else 1, x.get("source") or "", (x.get("name") or "").lower()))
+            # 本工具自身任务（受保护）不参与风险/提醒统计，避免自己报自己
+            if is_self_item:
+                it["risk"] = "ok"
+                it["risk_reason"] = "本工具自身任务（受保护，不计入风险）"
+            # 记录未叠加信任前的基准评估，供 set_trust 即时重算
+            it["risk_base"] = it.get("risk") or "ok"
+            it["risk_reason_base"] = it.get("risk_reason") or ""
+        _apply_trust_overlay({"items": items, "counts": {}}, trust_map)
         counts = {
             "total": len(items),
             "run": len([x for x in items if x.get("kind") == "run"]) + len([x for x in items if x.get("kind") == "startup"]),
@@ -631,13 +792,16 @@ def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dic
             "managed_disabled": len(st.get("disabled") or {}),
             "risk": len([x for x in items if x.get("risk") == "risk"]),
             "warn": len([x for x in items if x.get("risk") == "warn"]),
+            "trusted": len([x for x in items if x.get("trusted")]),
             "enabled": len([x for x in items if x.get("enabled")]),
         }
         data = {"ok": True, "ts": now, "ts_str": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "counts": counts, "items": items, "cached": False,
+                "counts": counts, "items": items, "cached": False, "stale": False,
                 "admin": _is_admin()}
-        _CACHE["ts"] = now
-        _CACHE["data"] = data
+        with _LOCK:
+            _CACHE["ts"] = now
+            _CACHE["data"] = data
+        _save_disk_cache(data)
         return dict(data)
 
 
@@ -690,6 +854,68 @@ def set_enabled(item_id: str, enable: bool, persist_snapshot: dict | None = None
             _CACHE["ts"] = 0.0
             _CACHE["data"] = None
         return {"ok": ok, "msg": msg, "id": item_id, "enabled": bool(enable)}
+
+
+def set_trust(item_id: str, trust: bool, persist_snapshot: dict | None = None) -> dict:
+    """把某个可管理的启动项标记为可信 / 取消信任。
+
+    信任按 kind + name + command 的指纹绑定：命令被改过之后自动失效，不会把改过的条目继续当可信。
+    只需写用户数据目录的 startup_trust.json，不需要管理员权限。
+    """
+    item_id = str(item_id or "")
+    if not item_id:
+        return {"ok": False, "msg": "缺少条目编号"}
+    with _LOCK:
+        data = None
+        if _CACHE["data"] is not None:
+            data = _CACHE["data"]
+        else:
+            disk = _load_disk_cache()
+            if disk is not None:
+                data = {"ok": True, "ts": disk.get("ts"), "ts_str": "", "admin": disk.get("admin"),
+                        "counts": dict(disk.get("counts") or {}),
+                        "items": [dict(x) for x in (disk.get("items") or [])]}
+        it = None
+        if data is not None:
+            for x in data.get("items") or []:
+                if x.get("id") == item_id:
+                    it = x
+                    break
+        if it is None:
+            try:
+                data = list_items(force=True, persist_snapshot=persist_snapshot)
+                for x in data.get("items") or []:
+                    if x.get("id") == item_id:
+                        it = x
+                        break
+            except Exception:
+                it = None
+        if it is None:
+            return {"ok": False, "msg": "找不到该启动项（可能已被删除，请刷新列表）"}
+        if not it.get("manageable"):
+            return {"ok": False, "msg": "只读登录点不提供信任标记"}
+        if it.get("protected"):
+            return {"ok": False, "msg": "受保护项已不计入风险，无需标记可信"}
+        tmap = _load_trust()
+        name = str(it.get("name") or it.get("svc_name") or it.get("task_full") or "")
+        if trust:
+            tmap[item_id] = {"fp": _trust_fp(it), "name": name,
+                             "command": str(it.get("command") or "")[:300],
+                             "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+            msg = "已标记为可信：" + name + "（不再计入风险 / 提醒，可随时取消）"
+        else:
+            tmap.pop(item_id, None)
+            msg = "已取消信任：" + name
+        if not _save_trust(tmap):
+            return {"ok": False, "msg": "保存信任设置失败"}
+        if data is not None:
+            _apply_trust_overlay(data, tmap)
+            with _LOCK:
+                _CACHE["ts"] = float(data.get("ts") or time.time())
+                _CACHE["data"] = data
+            _save_disk_cache(data)
+            return {"ok": True, "msg": msg, "id": item_id, "trusted": bool(trust), "list": data}
+        return {"ok": True, "msg": msg, "id": item_id, "trusted": bool(trust)}
 
 
 def _do_disable(it: dict, st: dict) -> tuple:

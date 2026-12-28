@@ -564,7 +564,7 @@ try:
     _hit = [x for x in _d1["items"] if x["kind"] == "run" and x["name"] == _vname]
     check("startupmgr lists test run value", len(_hit) == 1 and _hit[0].get("manageable") is True, [x["name"] for x in _d1["items"] if x["kind"] == "run"])
     _it = _hit[0]
-    check("startupmgr flags risky cmd as risk", _it["risk"] == "risk" and _it["enabled"] and "脚本宿主" in (_it.get("risk_reason") or ""), _it.get("risk_reason"))
+    check("startupmgr script host only -> warn", _it["risk"] == "warn" and _it["enabled"] and "脚本宿主" in (_it.get("risk_reason") or ""), _it.get("risk_reason"))
     check("startupmgr protects microsoft services", all(x.get("protected") for x in _d1["items"] if x["kind"] == "service" and x.get("microsoft")))
     _oth = _sm._collect_other({"disabled": {}}, {"com": {
         "{OK}": {"exe": r"C:\Program Files\Foo\foo.exe", "raw": r"C:\Program Files\Foo\foo.exe"},
@@ -629,6 +629,154 @@ finally:
     _sm._CACHE["ts"] = 0.0
     _sm._CACHE["data"] = None
     for _p in (_tkey, _troot):
+        try: _wr.DeleteKey(_wr.HKEY_CURRENT_USER, _p)
+        except Exception: pass
+
+# ---------------- v2026.12.28.1 告警去噪 / 启动项信任 / 预热缓存 / 体检细节 ----------------
+print("== noise + trust + cache + baseline details (v2026.12.28.1) ==")
+import copy as _copy
+import threading as _th
+
+# 1) 计划任务噪声过滤
+_noise_cur = {"tasks": {
+    "\\SoftLanding\\S-1-5-21-1\\SoftLandingCreativeManagementTask": {"name": "SoftLandingCreativeManagementTask", "action": ""},
+    "\\PlatformExperiencesHelper_Daily": {"name": "PlatformExperiencesHelper_Daily",
+                                          "action": r"C:\Program Files (x86)\Microsoft\Edge\Application\PlatformExperiencesHelper\platform_experiences_helper.exe"},
+    "\\SilverFoxSentinelHealSystem": {"name": "SilverFoxSentinelHealSystem", "action": r"C:\x\pythonw.exe heal_task.py --tick"},
+    "\\SfRealRisk": {"name": "SfRealRisk", "action": "powershell.exe -WindowStyle Hidden -EncodedCommand SQBFAFgA"},
+}}
+_tn = persist.diff_snapshots({"tasks": {}}, _noise_cur)
+check("persist filters self/softlanding/edge task noise",
+      not any(f["rule_id"] == "PS010" and ("SoftLanding" in f["evidence"] or "PlatformExperiences" in f["evidence"]
+                                           or "SilverFoxSentinel" in f["evidence"]) for f in _tn),
+      [(f.get("rule_id"), f.get("evidence", "")[:60]) for f in _tn])
+check("persist still flags real risky new task",
+      any(f["rule_id"] == "PS010" and f["level"] == "high" and "SfRealRisk" in f["evidence"] for f in _tn),
+      [(f.get("rule_id"), f.get("level")) for f in _tn])
+_tprev_self = {"tasks": {"\\SilverFoxSentinelHeal": {"name": "SilverFoxSentinelHeal", "action": "a"}}}
+_tcur_self = {"tasks": {"\\SilverFoxSentinelHeal": {"name": "SilverFoxSentinelHeal", "action": "b"}}}
+check("persist skips self task modification", not any(f["rule_id"] == "PS011" for f in persist.diff_snapshots(_tprev_self, _tcur_self)))
+
+# 2) 同 PID 的 ETW / 短命进程 / 主扫描告警去重
+class _FakeMon:
+    def __init__(self):
+        self.lock = _th.RLock()
+        self.alerts = []
+
+    def _push_alert(self, p, etw=False, source=""):
+        return server.Monitor._push_alert(self, p, etw=etw, source=source)
+_fm = _FakeMon()
+_fp = {"pid": 4242, "level": "high", "score": 85, "name": "pwsh.exe", "ppid": 1, "parent_name": "x", "exe": r"C:\x\pwsh.exe",
+       "findings": [{"rule_id": "T1", "title": "t", "severity": "high", "evidence": "e", "weight": 10}]}
+_fm._push_alert(_fp, etw=True)
+_fm._push_alert(_fp, etw=False)
+_fm._push_alert(_fp, source="mem")
+check("server push_alert dedups same pid within window", len(_fm.alerts) == 1, len(_fm.alerts))
+_fm.alerts.insert(0, {"pid": 5555, "fast": True, "ts": time.time()})
+_fm._push_alert(dict(_fp, pid=5555), etw=True)
+check("server push_alert etw respects fast alert", len(_fm.alerts) == 2 and _fm.alerts[0].get("fast"),
+      [(a.get("pid"), a.get("etw"), a.get("fast")) for a in _fm.alerts])
+
+# 3) 体检：Windows 更新回退 Get-HotFix + 排除项明细 + 修复历史
+_orig_r_str = sysaudit._r_str
+_orig_hf = sysaudit._latest_hotfix_ps
+try:
+    def _fake_r_str(root, path, name, default=None):
+        if "WindowsUpdate" in str(path) and name == "LastSuccessTime":
+            return None
+        return _orig_r_str(root, path, name, default)
+    sysaudit._r_str = _fake_r_str
+    sysaudit._latest_hotfix_ps = lambda: "KB5099999|" + time.strftime("%Y-%m-%d")
+    _upd = [x for x in sysaudit.audit(fake_dg)["items"] if x["id"] == "update"][0]
+    check("update fallback recent hotfix -> ok", _upd["status"] == "ok" and "KB5099999" in _upd["detail"] and "Get-HotFix" in _upd["detail"], _upd)
+    sysaudit._latest_hotfix_ps = lambda: "KB5000001|2020-01-01"
+    _upd2 = [x for x in sysaudit.audit(fake_dg)["items"] if x["id"] == "update"][0]
+    check("update fallback old hotfix -> warn", _upd2["status"] == "warn" and "KB5000001" in _upd2["detail"], _upd2)
+    sysaudit._latest_hotfix_ps = lambda: ""
+    _upd3 = [x for x in sysaudit.audit(fake_dg)["items"] if x["id"] == "update"][0]
+    check("update fallback no hotfix -> unknown", _upd3["status"] == "unknown" and "Get-HotFix" in _upd3["detail"], _upd3)
+finally:
+    sysaudit._r_str = _orig_r_str
+    sysaudit._latest_hotfix_ps = _orig_hf
+_exres = sysaudit.audit(dict(fake_dg, exclusions=2, exclusion_list=["路径：C:\\Tools", "进程：bad.exe"]))
+_exit = [x for x in _exres["items"] if x["id"] == "defender_exclusions"][0]
+check("defender exclusions extra list carried", _exit.get("extra") == ["路径：C:\\Tools", "进程：bad.exe"], _exit)
+_exit_s = [x for x in sysaudit.audit(dict(fake_dg, exclusions=1, exclusion_list="路径：C:\\One"))["items"] if x["id"] == "defender_exclusions"][0]
+check("defender exclusions string normalized", _exit_s.get("extra") == ["路径：C:\\One"], _exit_s)
+_hist = sysaudit.history()
+check("audit history() groups remaining record", len(_hist) >= 1 and "Windows Script Host" in _hist[0]["label"], _hist)
+check("full_audit carries history", isinstance(sysaudit.full_audit(fake_dg).get("history"), list))
+
+# 4) 启动项风险评估调优
+check("assess script host only -> warn",
+      _sm._assess('wscript.exe "D:\\tools\\a.vbs"', r"D:\tools\a.vbs", "unsigned", "", True)[0] == "warn")
+check("assess hidden+encoded -> risk",
+      _sm._assess("powershell.exe -WindowStyle Hidden -EncodedCommand SQBFAFgA",
+                  r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "ok", "Microsoft", True)[0] == "risk")
+check("assess temp dir -> risk",
+      _sm._assess(r'"C:\Users\x\AppData\Local\Temp\a.exe"', r"C:\Users\x\AppData\Local\Temp\a.exe", "unsigned", "", True)[0] == "risk")
+
+# 5) 启动项信任（隔离目录 + 测试 Run 键）、自身任务不计风险、磁盘缓存秒开
+_tkey2 = r"Software\SilverFoxSentinelSelfTest\Run2"
+_tstate2 = os.path.join(ROOT, "startup_state_test2.json")
+_orig_run2 = _sm.RUN_KEYS
+_orig_sf2 = _sm._state_file
+_orig_refresh = _sm._refresh_async
+try:
+    with _wr.CreateKeyEx(_wr.HKEY_CURRENT_USER, _tkey2, 0, _wr.KEY_ALL_ACCESS) as _k:
+        _wr.SetValueEx(_k, "SfWarnEntry", 0, _wr.REG_SZ, r'"C:\Windows\System32\cmd.exe" /c echo hi')
+    _sm.RUN_KEYS = [("HKCU", _tkey2, "测试启动项", "run")]
+    _sm._state_file = lambda: _tstate2
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+    try:
+        _tf = _sm._trust_file()
+        if os.path.exists(_tf):
+            os.remove(_tf)
+    except Exception:
+        pass
+    _da = _sm.list_items(force=True, persist_snapshot={})
+    _ta = [x for x in _da["items"] if x["kind"] == "run" and x["name"] == "SfWarnEntry"][0]
+    check("trust: test entry starts warn+untrusted",
+          _ta["risk"] == "warn" and _ta.get("trusted") is False and _da["counts"].get("trusted") == 0, (_ta["risk"], _ta.get("trusted")))
+    _self_tasks = [x for x in _da["items"] if x.get("protected") and "SilverFox" in (x.get("name") or "")]
+    check("trust: self tasks excluded from risk",
+          all(x["risk"] == "ok" and "自身任务" in (x.get("risk_reason") or "") for x in _self_tasks), [(x["name"], x["risk"]) for x in _self_tasks])
+    _tr = _sm.set_trust(_ta["id"], True, persist_snapshot={})
+    _tai = [x for x in (_tr.get("list") or {}).get("items", []) if x["id"] == _ta["id"]]
+    check("trust on: ok + risk clears + counts update",
+          _tr.get("ok") and _tai and _tai[0]["risk"] == "ok" and _tai[0].get("trusted") is True
+          and (_tr["list"]["counts"].get("warn") == _da["counts"].get("warn") - 1) and _tr["list"]["counts"].get("trusted") == 1,
+          (_tr.get("ok"), _tai[:1], (_tr.get("list") or {}).get("counts")))
+    check("trust file written with fingerprint",
+          os.path.isfile(_sm._trust_file()) and _ta["id"] in ((json.load(open(_sm._trust_file(), encoding="utf-8")).get("items")) or {}))
+    _tm = _sm._load_trust()
+    _tm[_ta["id"]]["fp"] = "deadbeef"
+    _ov = _sm._apply_trust_overlay(_copy.deepcopy(_tr["list"]), _tm)
+    _ovi = [x for x in _ov["items"] if x["id"] == _ta["id"]][0]
+    check("trust invalid when fingerprint changes", _ovi.get("trusted") is False and _ovi["risk"] == "warn", (_ovi.get("trusted"), _ovi["risk"]))
+    _tr2 = _sm.set_trust(_ta["id"], False, persist_snapshot={})
+    _tai2 = [x for x in (_tr2.get("list") or {}).get("items", []) if x["id"] == _ta["id"]]
+    check("trust off: restores warn + untrusted",
+          _tr2.get("ok") and _tai2 and _tai2[0]["risk"] == "warn" and _tai2[0].get("trusted") is False
+          and _tr2["list"]["counts"].get("trusted") == 0, (_tai2[:1], (_tr2.get("list") or {}).get("counts")))
+    check("disk cache file written", os.path.isfile(_sm._disk_cache_file()) and os.path.getsize(_sm._disk_cache_file()) > 1000)
+    _sm._refresh_async = lambda *a, **k: None
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+    _t0 = time.time()
+    _dc = _sm.list_items(force=False)
+    _dt = time.time() - _t0
+    check("disk cache serves stale instantly",
+          _dc.get("cached") is True and _dc.get("stale") is True and _dt < 0.5 and len(_dc.get("items") or []) == len(_da["items"]),
+          (round(_dt, 3), _dc.get("cached"), _dc.get("stale")))
+finally:
+    _sm.RUN_KEYS = _orig_run2
+    _sm._state_file = _orig_sf2
+    _sm._refresh_async = _orig_refresh
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+    for _p in (_tkey2,):
         try: _wr.DeleteKey(_wr.HKEY_CURRENT_USER, _p)
         except Exception: pass
 

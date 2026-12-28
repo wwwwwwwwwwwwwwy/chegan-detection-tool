@@ -475,7 +475,7 @@ _QUERY_SCRIPT = r"""
 $o = [ordered]@{
   ok=$false; error='';
   service=$false; antivirus=$false; realtime=$false; behavior=$false; ioav=$false;
-  tamper=$false; sig=''; exclusions=0;
+  tamper=$false; sig=''; exclusions=0; exclusion_list=@();
   services=@(); scanExe=''; asr=@()
 }
 try {
@@ -506,7 +506,12 @@ try {
 } catch {}
 try {
   $mp = Get-MpPreference -ErrorAction SilentlyContinue
-  $o.exclusions = @($mp.ExclusionPath | Where-Object { $_ }).Count + @($mp.ExclusionProcess | Where-Object { $_ }).Count + @($mp.ExclusionExtension | Where-Object { $_ }).Count
+  $exList = @()
+  foreach ($x in @($mp.ExclusionPath | Where-Object { $_ })) { $exList += ('路径：' + [string]$x) }
+  foreach ($x in @($mp.ExclusionProcess | Where-Object { $_ })) { $exList += ('进程：' + [string]$x) }
+  foreach ($x in @($mp.ExclusionExtension | Where-Object { $_ })) { $exList += ('扩展名：' + [string]$x) }
+  $o.exclusions = $exList.Count
+  $o.exclusion_list = @($exList | Select-Object -First 30)
 } catch {}
 try {
   $plat = Get-ChildItem (Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform') -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1

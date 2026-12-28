@@ -17,8 +17,8 @@
     },
     {
       "path": "app/defguard.py",
-      "sha256": "48a64700f8749e2ccae4369115ad0c51bc032e56e1673d80289b6f59da42a7aa",
-      "size": 32336
+      "sha256": "b751f97f9a5e60d934238c4923820a57542636a8ddecd39123e1f924fb522832",
+      "size": 32606
     },
     {
       "path": "app/devtrust.py",
@@ -117,8 +117,8 @@
     },
     {
       "path": "app/persist.py",
-      "sha256": "4e3c4d70b70b7d439b971e3be3c06f072aafd2d6dcea99df49f5fd9df158f276",
-      "size": 29097
+      "sha256": "3976ba7adbf5dc46ed2870c1cc1e278776fc7240d3e2bffb94ce101522631353",
+      "size": 30437
     },
     {
       "path": "app/quarantine.py",
@@ -177,8 +177,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "af3b54dde8c2378a781cd58936b1b91060812039422a1ec134f7e582ae562b4f",
-      "size": 258734
+      "sha256": "a9709f91613af37626a3cd5bea33d83168ca9551043c1eab3c6da13f44928e3f",
+      "size": 260477
     },
     {
       "path": "app/settings.py",
@@ -187,8 +187,8 @@
     },
     {
       "path": "app/startupmgr.py",
-      "sha256": "bc91c1ba20bc350b5da39b4ddc86072ea489512d6c7fcdac7da344cff8c977d3",
-      "size": 38350
+      "sha256": "86f1fa16c6c3b6391e5ec0c1c24a72f08c5d420c70566743ab412413081474e1",
+      "size": 47838
     },
     {
       "path": "app/stopdjvu.py",
@@ -197,8 +197,8 @@
     },
     {
       "path": "app/sysaudit.py",
-      "sha256": "6ec3b328e39e94411bc94540dceaa71de7b1c80b2079166feb4fafc660bcbc1b",
-      "size": 36389
+      "sha256": "2ba21ddbeaa0ee337d694d5ca5cdca5af91132e10ad38f629d496b3996a22af5",
+      "size": 40011
     },
     {
       "path": "app/sysmon_guard.py",
@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "419968f1938242173e153bf08bc9013c89473fc4f1030d851f50631c48cbab65",
+      "sha256": "f91e29fefeb10fb79fc52a9535737723d87c2a8c6003412f6080d13824bb0320",
       "size": 2415
     },
     {
@@ -267,18 +267,18 @@
     },
     {
       "path": "app/web/features.js",
-      "sha256": "4c5abc32796c0d2e68499f6d6393ae10e478b09f83d07d6d17b7e9d5c6b0f801",
-      "size": 80538
+      "sha256": "8005d6ba72837b4af4f284b2c88582af980b0f6e0a40f8c8e3a8678763fe8abd",
+      "size": 78411
     },
     {
       "path": "app/web/guardpages.css",
-      "sha256": "862042e5cc2ba163dcb14d0b4c74b47325ddd5628e3442f5b6edcfe97f46c133",
-      "size": 12375
+      "sha256": "0b5686a34c0d87bb43fc5fb072843532f603e3f88aef5d798aa0afda20fe323b",
+      "size": 14721
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "cb5a1b543e871166ae541363b0e7b532daba111add17de5eddc57d358f588a8e",
-      "size": 40975
+      "sha256": "04b09b7353e11a0c1b87dd2e6fdc83e82c3039533659d0aa3713b87a9df6468f",
+      "size": 46598
     },
     {
       "path": "app/web/icon-motion.js",
@@ -287,8 +287,8 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "31c34fc96b425e9be2880e111d895111efa5dec821c47bcb2cde0fa9443f16fd",
-      "size": 35829
+      "sha256": "34ca574e17bddf89c7376075ca2c331d19f41c1eea988d9bcdac59fdf8459c87",
+      "size": 35943
     },
     {
       "path": "app/web/style.css",
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 新增「一键体检」页：健康分 + 16 项安全基线（新增自动播放、SMBv1、LSA 保护、驱动阻止列表），每项配大白话/专业解释；支持单项修复、一键全修、撤销上次修复（一键全修整批撤回），还能导出可离线打开的 HTML 体检卡。\n· 新增「开机自启管理」页：列出注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / 可疑 COM 覆盖等登录点；带发布者和签名校验与风险评估；可疑项可安全禁用并随时恢复原值，不删除文件；系统服务、本工具自身任务和只读登录点受保护。\n· 两个新页签都有大白话/专业用语双语与浅色/深色主题，侧栏新增两个带语义动效的图标。\n· 启动项里的 COM 覆盖只列指向可写目录/脚本解释器的可疑项，不再把正常软件的用户级注册标成需要留意。",
-  "published_at": "2026-12-22T02:25:14Z",
+  "notes": "· 告警去噪：计划任务告警自动跳过本工具自身/自愈任务、Windows SoftLanding 资讯任务、Microsoft Edge 更新任务；同一进程 PID 15 秒内只报一条（ETW / 短命进程 / 主扫描不再重复）。\n· 启动与登录项：脚本宿主单独启动不再直接判可疑（改为「留意」，配合隐藏窗口/编码/临时目录/网络地址才判可疑）；本工具自身任务不计风险；新增「标为可信 / 取消信任」（只记在本机，命令被改过自动失效）；页面预热 + 磁盘缓存，首次打开秒开。\n· 规则页旧体检模块移除，只保留 Sysmon / 持久化 / 自愈任务等增强组件；体检与修复集中在「一键体检」。\n· 一键体检：Defender 排除项展开显示具体路径/进程/扩展名；Windows 更新改用最近补丁日期（不再显示未知）；新增最近修复记录与可撤销条数。",
+  "published_at": "2026-12-28T05:52:14Z",
   "schema": 1,
-  "sig_v2": "cRYPMwgEjtSAYCjnjuxsWeXb76WCH/4mvuOAw77LI0NLkqb/K0aJyS6UaE98fIxf4gbiUszN3R62BRntHVQkCw==",
-  "tag": "v2026.12.22.5",
-  "version": "2026.12.22.5"
+  "sig_v2": "MKVxKmrxZCtT11+INKvoOo30D53q3jMXg+nGyHjTUV2Lvg5Y1n2GnWdH8XUdDLnLgeJsun/GZGb9fLhf1127Bw==",
+  "tag": "v2026.12.28.1",
+  "version": "2026.12.28.1"
 }

@@ -403,7 +403,7 @@ class Monitor:
             "admin": False, "ok": False, "checked_at": 0.0, "status": "未检查",
             "service": False, "antivirus": False, "realtime": False,
             "behavior": False, "ioav": False, "tamper": False, "sig": "",
-            "exclusions": 0, "enforced": 0, "last_enforce": 0.0, "last_error": "",
+            "exclusions": 0, "exclusion_list": [], "enforced": 0, "last_enforce": 0.0, "last_error": "",
             "asr_count": 0, "asr_total": len(defguard.ASR_IDS), "asr_missing": [],
             "scan": {"state": "idle"}, "agent": {},
         }
@@ -448,6 +448,16 @@ class Monitor:
         threading.Thread(target=self._selfdefense_loop, daemon=True, name="selfdefense").start()
         threading.Thread(target=self._defguard_loop, daemon=True, name="defguard").start()
         threading.Thread(target=self._aux_loop, daemon=True, name="aux-guard").start()
+
+        # 启动项后台预热：服务起来 6 秒后扫一次并写磁盘缓存，用户首次打开启动项页可秒开
+        def _prewarm_startup():
+            time.sleep(6.0)
+            try:
+                startupmgr.prewarm()
+            except Exception:
+                pass
+
+        threading.Thread(target=_prewarm_startup, daemon=True, name="startup-prewarm").start()
         # H-03：200ms 快速观察短命进程，补主循环 1 秒采样的空档。
         try:
             self.fast_watcher = fastwatch.FastWatcher(self._fast_finding,
@@ -953,11 +963,16 @@ class Monitor:
         core_ok = bool(st.get("ok")) and service and antivirus and realtime and behavior and ioav
         asr_ok = not asr_missing
         ok = core_ok and asr_ok
+        _exl = st.get("exclusion_list") or []
+        if isinstance(_exl, str):
+            _exl = [_exl]
+        _exl = [str(x)[:300] for x in _exl if x][:30]
         with self._defguard_lock:
             self.defguard_state.update({
                 "checked_at": now, "service": service, "antivirus": antivirus, "realtime": realtime,
                 "behavior": behavior, "ioav": ioav, "tamper": bool(st.get("tamper")),
                 "sig": str(st.get("sig") or ""), "exclusions": int(st.get("exclusions") or 0),
+                "exclusion_list": _exl,
                 "services": st.get("services") or [], "last_error": str(st.get("error") or ""),
                 "asr_count": asr_count, "asr_total": asr_total, "asr_missing": asr_missing,
             })
@@ -2522,6 +2537,16 @@ class Monitor:
     def _push_alert(self, p: dict, etw: bool = False, source: str = ""):
         # 排序键用 .get 兜底：告警推送发生在扫描线程里，一条畸形 finding
         # 不该让告警时间线整体停摆（同 _score_all 的加固理由）。
+        _apid = p.get("pid") or 0
+        _now = time.time()
+        if _apid:
+            # 同一 PID 在 15 秒内已被 ETW 内核事件或 200ms 短命进程观察器报过，
+            # 无论后面哪条路再报一次都跳过 —— 之前只做了「快观察让 ETW」，反向会出双份。
+            with self.lock:
+                if any(a.get("pid") == _apid and (a.get("etw") or a.get("fast"))
+                       and _now - float(a.get("ts") or 0.0) < 15.0
+                       for a in self.alerts[:80]):
+                    return
         top = sorted(p.get("findings", []), key=lambda f: -(f.get("weight") or 0))[:3]
         if etw:
             text = (f"内核事件实时捕获：{display_proc_name(p)} (PID {p['pid']}) · "
@@ -2534,7 +2559,7 @@ class Monitor:
                     + "；".join(f["title"] for f in top))
         alert = {
             "time": time.strftime("%H:%M:%S"),
-            "ts": time.time(),
+            "ts": _now,
             "level": p["level"],
             "score": p["score"],
             "name": p["name"],
@@ -2557,8 +2582,9 @@ class Monitor:
             alert["etw"] = True
         if source:
             alert["source"] = source
-        self.alerts.insert(0, alert)
-        del self.alerts[200:]
+        with self.lock:
+            self.alerts.insert(0, alert)
+            del self.alerts[200:]
 
     def _fast_finding(self, p: dict, fs: list[dict]):
         """短命进程命中 → 写告警时间线（H-03）。
@@ -3600,6 +3626,16 @@ class Handler(BaseHTTPRequestHandler):
                     m._resync_persist_baseline_async()
                 except Exception:
                     pass
+            self._json(r0)
+        elif p == "/api/startup/trust":
+            _okg, _wait = _heavy_gate("startup_trust", 0.8)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"操作过于频繁，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            iid = str(body.get("id") or "")
+            tr = bool(body.get("trust"))
+            snap = getattr(m.persist_scanner, "prev", None)
+            r0 = startupmgr.set_trust(iid, tr, persist_snapshot=snap if isinstance(snap, dict) else None)
             self._json(r0)
         elif p == "/api/startup/restore_all":
             _okg, _wait = _heavy_gate("startup_toggle", 1.5)

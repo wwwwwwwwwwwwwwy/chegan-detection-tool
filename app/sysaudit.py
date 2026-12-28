@@ -134,8 +134,15 @@ def _items_defender(dg: dict | None) -> list[dict]:
                           "fix_id": "defender_enforce"})
         ex = int(dg.get("exclusions") or 0)
         if ex > 0:
-            items.append({"id": "defender_exclusions", "name": "Defender 排除项", "status": "warn",
-                          "detail": f"存在 {ex} 个排除项；若非本人配置，可能被用来绕过 Defender"})
+            exl = dg.get("exclusion_list") or []
+            if isinstance(exl, str):
+                exl = [exl]
+            exl = [str(x)[:300] for x in exl if x][:20]
+            _item = {"id": "defender_exclusions", "name": "Defender 排除项", "status": "warn",
+                     "detail": f"存在 {ex} 个排除项；若非本人配置，可能被用来绕过 Defender"}
+            if exl:
+                _item["extra"] = exl
+            items.append(_item)
     return items
 
 
@@ -282,14 +289,14 @@ def _items_system() -> list[dict]:
     else:
         items.append({"id": "secureboot", "name": "安全启动（Secure Boot）", "status": "unknown",
                       "detail": "未读到 SecureBoot 状态（可能为传统 BIOS 或权限不足）"})
-    # Windows Update
+    # Windows Update：先读注册表 LastSuccessTime；Win11 上常见为空，回退到已安装补丁最新日期（Get-HotFix，6 小时缓存）
     lu = _r_str(winreg.HKEY_LOCAL_MACHINE,
                 r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Install",
                 "LastSuccessTime", None)
     if lu:
         try:
             ts = time.mktime(time.strptime(str(lu)[:19], "%Y-%m-%d %H:%M:%S"))
-            days = int((time.time() - ts) // 86400)
+            days = max(0, int((time.time() - ts) // 86400))
             if days > 60:
                 items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "warn",
                               "detail": f"上次成功安装约 {days} 天前（{str(lu)[:10]}），建议检查更新"})
@@ -299,9 +306,56 @@ def _items_system() -> list[dict]:
         except Exception:
             items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "info", "detail": str(lu)})
     else:
-        items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "unknown",
-                      "detail": "未读到 Windows Update 成功安装时间"})
+        hf = _latest_hotfix_ps()
+        day = kb = ""
+        if hf and "|" in hf:
+            kb, day = hf.split("|", 1)
+        if day:
+            try:
+                ts = time.mktime(time.strptime(day[:10], "%Y-%m-%d"))
+                days = max(0, int((time.time() - ts) // 86400))
+                src = "来源：已安装补丁 Get-HotFix；注册表无 Windows Update 记录"
+                if days > 60:
+                    items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "warn",
+                                  "detail": f"最近补丁 {kb} 安装于 {day[:10]}（约 {days} 天前），建议检查更新（{src}）"})
+                else:
+                    items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "ok",
+                                  "detail": f"最近补丁 {kb} 安装于 {day[:10]}（约 {days} 天前；{src}）"})
+            except Exception:
+                items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "unknown",
+                              "detail": "未读到 Windows Update 成功安装时间（注册表无记录，补丁日期解析失败）"})
+        else:
+            items.append({"id": "update", "name": "最近一次 Windows 更新", "status": "unknown",
+                          "detail": "未读到 Windows Update 成功安装时间（注册表无记录，Get-HotFix 不可用）"})
     return items
+
+
+_HOTFIX_CACHE = {"ts": 0.0, "text": ""}
+_HOTFIX_TTL = 6 * 3600.0
+
+
+def _latest_hotfix_ps() -> str:
+    """Get-HotFix 最新安装补丁（'KBxxxx|YYYY-MM-DD'）；6 小时内存缓存，经 winapi.run_ps 调用（登记自家子进程）。"""
+    now = time.time()
+    if _HOTFIX_CACHE["ts"] and (now - float(_HOTFIX_CACHE["ts"])) < _HOTFIX_TTL:
+        return str(_HOTFIX_CACHE.get("text") or "")
+    txt = ""
+    try:
+        import winapi
+        ps = ("Get-HotFix -ErrorAction SilentlyContinue | Where-Object { $_.InstalledOn } | "
+              "Sort-Object InstalledOn -Descending | Select-Object -First 1 | "
+              "ForEach-Object { $_.HotFixID + '|' + $_.InstalledOn.ToString('yyyy-MM-dd') }")
+        out = winapi.run_ps(ps, timeout=25) or ""
+        for line in str(out).splitlines():
+            line = line.strip()
+            if "|" in line and len(line) < 60:
+                txt = line
+                break
+    except Exception:
+        txt = ""
+    _HOTFIX_CACHE["ts"] = now
+    _HOTFIX_CACHE["text"] = txt
+    return txt
 
 
 def audit(dg: dict | None = None) -> dict:
@@ -423,13 +477,36 @@ def build_card_html(res: dict, version: str = "") -> str:
 
 
 def full_audit(dg: dict | None = None) -> dict:
-    """体检结果 + 可撤销记录状态（供 API / 一键体检页使用）。"""
+    """体检结果 + 可撤销记录状态 + 最近修复历史（供 API / 一键体检页使用）。"""
     res = audit(dg)
     try:
         res["undo"] = undo_status()
     except Exception:
         res["undo"] = {"available": False, "count": 0, "last": None}
+    try:
+        res["history"] = history()
+    except Exception:
+        res["history"] = []
     return res
+
+
+def history(limit: int = 8) -> list:
+    """最近修复记录（按批次归并，新的在前）：[{label, time, items, fix_ids}]。"""
+    with _UNDO_LOCK:
+        entries = _load_undo()
+    out = []
+    i = len(entries) - 1
+    while i >= 0 and len(out) < limit:
+        last = entries[i]
+        grp = _batch_group(entries[:i + 1], str(last.get("batch") or ""))
+        if len(grp) > 1:
+            label = "一键全修（" + "、".join(str(x.get("label") or x.get("fix_id") or "") for x in grp) + "）"
+        else:
+            label = str(last.get("label") or last.get("fix_id") or "")
+        out.append({"label": label, "time": str(last.get("time_str") or ""), "items": len(grp),
+                    "fix_ids": [str(x.get("fix_id") or "") for x in grp]})
+        i -= max(1, len(grp))
+    return out
 
 
 FIXABLE = {"smartscreen_on", "firewall_on", "rdp_off", "office_macro", "wsh_off",

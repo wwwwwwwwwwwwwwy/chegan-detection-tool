@@ -380,6 +380,29 @@ def _com_suspicious(info: dict) -> bool:
     return False
 
 
+def _task_noise(key: str, info: dict) -> str:
+    """系统 / 应用自动维护的计划任务噪声分类；返回非空表示不应进入告警时间线。
+
+    · self：本工具自身及其自愈任务（SilverFoxSentinelHeal 等）
+    · com_handler：Windows SoftLanding（Spotlight/资讯建议）等由系统按内容生成的 COM 处理任务（无命令行动作）
+    · ms_updater：Microsoft Edge / EdgeUpdate 自带更新与体验任务（微软签名程序）
+    """
+    k = str(key or "").lower()
+    act = str((info or {}).get("action") or "").strip()
+    low = act.lower()
+    if "silverfoxsentinel" in k or "车干的检测工具" in k or "silverfoxsentinel" in low:
+        return "self"
+    if k.startswith("\\softlanding\\") or "\\softlanding\\" in k:
+        return "com_handler"
+    if not act:
+        return "com_handler"
+    if any(x in low for x in ("\\microsoft\\edge\\", "microsoftedgeupdate", "\\edgeupdate\\", "platform_experiences_helper")):
+        return "ms_updater"
+    if "\\windows\\system32\\" in low and any(x in low for x in ("usoclient", "microsoftedgeupdate", "edgeupdate")):
+        return "ms_updater"
+    return ""
+
+
 def _baseline_findings(cur: dict) -> list[dict]:
     """首次运行只报“本身即高危”的持久化异常；普通已有启动项/扩展/COM 仅纳入基线。"""
     out = []
@@ -410,6 +433,8 @@ def _baseline_findings(cur: dict) -> list[dict]:
             if any(m in str(v).lower() for m in WRITABLE_MARKERS) or re.search(r"(?i)powershell|cmd\.exe|wscript|mshta", str(v)):
                 out.append(_f("PS004", "high", "存在可疑的 IFEO Debugger 劫持项", f"{k} → {v}"))
     for k, v in (cur.get("tasks") or {}).items():
+        if _task_noise(k, v):
+            continue
         act = str((v or {}).get("action") or "")
         if act and _cmd_risky(act):
             out.append(_f("PS010", "high", "存在高风险计划任务", f"{k} -> {act[:300]}",
@@ -485,6 +510,8 @@ def diff_snapshots(prev: dict | None, cur: dict) -> list[dict]:
         for k, v in ct.items():
             if k in pt:
                 continue
+            if _task_noise(k, v):
+                continue
             act = str((v or {}).get("action") or "")
             lvl = "high" if _cmd_risky(act) else "medium"
             out.append(_f("PS010", lvl, "计划任务新增", f"{k} -> {act[:300]}",
@@ -494,6 +521,8 @@ def diff_snapshots(prev: dict | None, cur: dict) -> list[dict]:
         for _k, _v in _ct2.items():
             _ov = _pt2.get(_k)
             if not isinstance(_ov, dict):
+                continue
+            if _task_noise(_k, _v):
                 continue
             _oa = str(_ov.get("action") or "")
             _na = str((_v or {}).get("action") or "")
