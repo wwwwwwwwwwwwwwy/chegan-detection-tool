@@ -177,8 +177,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "a9709f91613af37626a3cd5bea33d83168ca9551043c1eab3c6da13f44928e3f",
-      "size": 260477
+      "sha256": "56a22f8dde0392c725e13f8ffe8a5326445312fc28278edfb580f2184fc1a359",
+      "size": 260829
     },
     {
       "path": "app/settings.py",
@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "d56cc92b5ecb851b9f5f59a65d28b98803a73fe6c447c68215995e65c44e6d08",
+      "sha256": "866b02a208ec5c1a982fef2bf1dbaeb681740f3ab15981a0afd45003fab6258f",
       "size": 2415
     },
     {
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 修复 v2026.12.28.1 启动项秒开后的静默追拉：不再在追拉期间锁住按钮，也不会把刚做的「标为可信 / 禁用 / 恢复」状态盖回去（独立 bg 模式 + 代际校验）。",
-  "published_at": "2026-12-28T06:06:48Z",
+  "notes": "· 修复扫描线程对缺字段进程字典不设防导致的历史 KeyError: level（12-23、12-27 各中断过一轮扫描；现在全程 .get() 兜底）。",
+  "published_at": "2026-12-28T06:28:57Z",
   "schema": 1,
-  "sig_v2": "QFl5ThIqcuwt0KQzbBJUHGgBGwx8uHy2iBfcP5Fy0spGFaYRp/Bt7a1EVvV4gAZUIKsA7gTKZo37nHdAInj/DA==",
-  "tag": "v2026.12.28.2",
-  "version": "2026.12.28.2"
+  "sig_v2": "lT0ID7kM4gFXnyDcjxFx4iL/UOGmuf2Bmsd0D1RZX+tDm972mg5P/XanMkT+3SXVBIjBvahd3LAILMTjmzGbDg==",
+  "tag": "v2026.12.28.3",
+  "version": "2026.12.28.3"
 }

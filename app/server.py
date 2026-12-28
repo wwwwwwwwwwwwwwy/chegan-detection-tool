@@ -2517,18 +2517,23 @@ class Monitor:
     def _detect_new_processes(self):
         now_ids = {}
         for p in self.procs:
-            now_ids[p["pid"]] = p.get("create_time") or 0
+            # 2026-12-28：全部改用 .get —— 首轮/并发扫描时个别进程字典可能还没写 level，
+            # 原来 p["level"] 抛 KeyError 会让整轮 scan_processes 中断（service.log 里 12-23、12-27 各出现过一次）。
+            _pid = p.get("pid")
+            if _pid is None:
+                continue
+            now_ids[_pid] = p.get("create_time") or 0
             ct = p.get("create_time") or 0
-            prev = self.known.get(p["pid"])
-            if prev is None and p["level"] in ("critical", "high") and ct > self.first_seen_at - 1:
+            prev = self.known.get(_pid)
+            if prev is None and p.get("level") in ("critical", "high") and ct > self.first_seen_at - 1:
                 # H-03 去重：同一 PID 已经被 200ms 快速观察器报过，就别在主扫描里
                 # 再补一条。短命进程通常在下一轮扫描前就消失了；活过 1 秒的
                 # 进程会在两处都出现，不去重就会一条告警变两条。
-                if any(a.get("fast") and a.get("pid") == p["pid"]
+                if any(a.get("fast") and a.get("pid") == _pid
                        for a in self.alerts[:100]):
                     continue
                 # 去重：同一 PID 已经被 ETW 内核事件实时报过，也别再补一条
-                if any(a.get("etw") and a.get("pid") == p["pid"]
+                if any(a.get("etw") and a.get("pid") == _pid
                        for a in self.alerts[:100]):
                     continue
                 self._push_alert(p)
@@ -2549,21 +2554,21 @@ class Monitor:
                     return
         top = sorted(p.get("findings", []), key=lambda f: -(f.get("weight") or 0))[:3]
         if etw:
-            text = (f"内核事件实时捕获：{display_proc_name(p)} (PID {p['pid']}) · "
+            text = (f"内核事件实时捕获：{display_proc_name(p)} (PID {_apid}) · "
                     + "；".join(f["title"] for f in top))
         elif source == "mem":
-            text = (f"内存扫描发现：{display_proc_name(p)} (PID {p['pid']}) · "
+            text = (f"内存扫描发现：{display_proc_name(p)} (PID {_apid}) · "
                     + "；".join(f["title"] for f in top))
         else:
-            text = (f"新增{p.get('level') or 'clean'}级进程：{display_proc_name(p)} (PID {p['pid']}) · "
+            text = (f"新增{p.get('level') or 'clean'}级进程：{display_proc_name(p)} (PID {_apid}) · "
                     + "；".join(f["title"] for f in top))
         alert = {
             "time": time.strftime("%H:%M:%S"),
             "ts": _now,
-            "level": p["level"],
-            "score": p["score"],
-            "name": p["name"],
-            "pid": p["pid"],
+            "level": p.get("level") or "clean",
+            "score": p.get("score") or 0.0,
+            "name": p.get("name") or "",
+            "pid": _apid,
             # 记下父进程与自身 PID：排查"本工具把自己的辅助进程报成高危"这类
             # 误报时，这两项是唯一能定位根因的线索（实测靠它定位过）。
             "ppid": p.get("ppid") or 0,

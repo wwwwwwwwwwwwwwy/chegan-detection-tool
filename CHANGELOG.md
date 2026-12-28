@@ -15,6 +15,14 @@
 
 ---
 
+## v2026.12.28.3（2026-12-28）
+
+### 修复：扫描线程 `_detect_new_processes` / `_push_alert` 对缺字段进程字典不设防（历史 KeyError 根因）
+- `service.log` 记录到 2026-12-23、2026-12-27 两次 `scan_processes → _detect_new_processes` 的 `KeyError: 'level'`（单轮扫描中断；`_safe` 兜住未崩服务，但那一轮不产生新进程告警）。根因：进程字典并发/首轮扫描时个别条目尚未写入 `level`，代码直接 `p["level"]`。
+- 修正 `app/server.py`：`_detect_new_processes` 全程 `.get()` 并跳过无 `pid` 的条目；`_push_alert` 的 `level/score/name/pid` 改 `.get()` 兜底，文案统一用局部 `_apid`。
+- 回归：`test_free_enhancements.py` 新增断言（缺 `level` 的进程条目不再抛异常，仍能正常记录并触发另一条高危告警）→ ALL PASS。
+- 版本 v2026.12.28.3。
+
 ## v2026.12.28.2（2026-12-28）
 
 ### 修复：启动项秒开后的静默追拉会短暂锁住按钮，且可能盖掉刚做的信任 / 禁用操作

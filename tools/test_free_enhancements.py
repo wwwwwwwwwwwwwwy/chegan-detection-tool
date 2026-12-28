@@ -677,6 +677,27 @@ _fm._push_alert(dict(_fp, pid=5555), etw=True)
 check("server push_alert etw respects fast alert", len(_fm.alerts) == 2 and _fm.alerts[0].get("fast"),
       [(a.get("pid"), a.get("etw"), a.get("fast")) for a in _fm.alerts])
 
+
+class _FakeMon2:
+    def __init__(self):
+        self.procs = [{"pid": 1}, {"pid": 2, "name": "pwsh.exe", "level": "high", "score": 85, "create_time": time.time() + 1,
+                               "findings": [{"rule_id": "T1", "title": "t", "severity": "high", "evidence": "e", "weight": 10}]}]
+        self.known = {}
+        self.first_seen_at = time.time()
+        self.alerts = []
+        self.lock = _th.RLock()
+
+    def _push_alert(self, p, etw=False, source=""):
+        return server.Monitor._push_alert(self, p, etw=etw, source=source)
+
+    def _detect_new_processes(self):
+        return server.Monitor._detect_new_processes(self)
+
+_fm2 = _FakeMon2()
+_fm2._detect_new_processes()
+check("detect_new_processes tolerates missing level", 1 in _fm2.known and 2 in _fm2.known and len(_fm2.alerts) == 1,
+      (_fm2.known, len(_fm2.alerts)))
+
 # 3) 体检：Windows 更新回退 Get-HotFix + 排除项明细 + 修复历史
 _orig_r_str = sysaudit._r_str
 _orig_hf = sysaudit._latest_hotfix_ps
