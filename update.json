@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "19a45f84eacf116906522a332cc07daf3a5e5184260c81c6a5a1fd44e550b573",
+      "sha256": "9e11265af11c2ee2fb997cac2a2c517bbe2e626b0b2b2eb0ebf14f23032d2b0b",
       "size": 2413
     },
     {
@@ -339,9 +339,9 @@
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
   "notes": "· 性能：Defender 守护状态查询改为直接读取 CIM 类（MSFT_MpComputerStatus / MSFT_MpPreference），每 20 秒一次的查询从 2.0–2.2 秒降到 0.5–0.6 秒，常驻 CPU 明显下降。\n· 性能：启动项签名结果与计划任务目录结果持久缓存——文件/任务没变就不再重复起 PowerShell；冷启动预热后，手动刷新启动项列表从 3.6–3.9 秒降到 0.02–0.05 秒，重启后首次重扫约 49 毫秒。",
-  "published_at": "2027-01-01T12:45:07Z",
+  "published_at": "2027-01-01T12:55:12Z",
   "schema": 1,
-  "sig_v2": "LnmD50+j9hR2L5dsJaFc+1lZO9LY0XZt1a0x9GIjOnlqFY26wPA90BWo9Dvj3nelhOSZbs8T4Tid4rnqdawQBQ==",
-  "tag": "v2027.1.1.1",
-  "version": "2027.1.1.1"
+  "sig_v2": "3+3a5qgAAVnIIKULuadY06lBb5r4TnC5nzmcgmHhCwuJWnO2OOmwA0w7wS9gjVabAYVrILRWxl9xRZ7kpRdgBw==",
+  "tag": "v2027.1.1.2",
+  "version": "2027.1.1.2"
 }
