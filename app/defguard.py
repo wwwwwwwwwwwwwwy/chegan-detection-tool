@@ -478,40 +478,53 @@ $o = [ordered]@{
   tamper=$false; sig=''; exclusions=0; exclusion_list=@();
   services=@(); scanExe=''; asr=@()
 }
-try {
-  $st = Get-MpComputerStatus -ErrorAction Stop
-  $o.service = [bool]$st.AMServiceEnabled
-  $o.antivirus = [bool]$st.AntivirusEnabled
-  $o.realtime = [bool]$st.RealTimeProtectionEnabled
-  $o.behavior = [bool]$st.BehaviorMonitorEnabled
-  $o.ioav = [bool]$st.IoavProtectionEnabled
-  $o.tamper = [bool]$st.IsTamperProtected
-  $o.sig = [string]$st.AntivirusSignatureVersion
-  $o.ok = $true
-} catch { $o.error = [string]$_.Exception.Message }
-try {
-  $m0 = Get-MpPreference -ErrorAction SilentlyContinue
-  $ids = @($m0.AttackSurfaceReductionRules_Ids)
-  $acts = @($m0.AttackSurfaceReductionRules_Actions)
-  $arr = @()
-  for ($i = 0; $i -lt $ids.Count; $i++) {
-    if ($ids[$i]) { $arr += [pscustomobject]@{ id=[string]$ids[$i]; action=[int]$acts[$i] } }
-  }
-  $o.asr = $arr
-} catch {}
+# ① Defender 状态：直接查 CIM 类 MSFT_MpComputerStatus（约 60 ms）。
+#    Get-MpComputerStatus 首次调用会加载 Defender 模块并慢到 ~1.4 s（2027-01-01 实测 1380 ms），只作回退。
+$st = $null
+try { $st = Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus -ErrorAction Stop }
+catch {
+  try { $st = Get-MpComputerStatus -ErrorAction Stop }
+  catch { $o.error = [string]$_.Exception.Message }
+}
+if ($st) {
+  try {
+    $o.service = [bool]$st.AMServiceEnabled
+    $o.antivirus = [bool]$st.AntivirusEnabled
+    $o.realtime = [bool]$st.RealTimeProtectionEnabled
+    $o.behavior = [bool]$st.BehaviorMonitorEnabled
+    $o.ioav = [bool]$st.IoavProtectionEnabled
+    $o.tamper = [bool]$st.IsTamperProtected
+    $o.sig = [string]$st.AntivirusSignatureVersion
+    $o.ok = $true
+  } catch { $o.error = [string]$_.Exception.Message }
+}
+# ② ASR 规则 + 排除项：同一个 MSFT_MpPreference 对象只查一次（旧版 Get-MpPreference 查了两次）。
+$mp = $null
+try { $mp = Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -ErrorAction Stop }
+catch { try { $mp = Get-MpPreference -ErrorAction SilentlyContinue } catch {} }
+if ($mp) {
+  try {
+    $ids = @($mp.AttackSurfaceReductionRules_Ids)
+    $acts = @($mp.AttackSurfaceReductionRules_Actions)
+    $arr = @()
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+      if ($ids[$i]) { $arr += [pscustomobject]@{ id=[string]$ids[$i]; action=[int]$acts[$i] } }
+    }
+    $o.asr = $arr
+  } catch {}
+  try {
+    $exList = @()
+    foreach ($x in @($mp.ExclusionPath)) { if ($x -and ([string]$x -notmatch 'Must be an administrator')) { $exList += ('路径：' + [string]$x) } }
+    foreach ($x in @($mp.ExclusionProcess)) { if ($x -and ([string]$x -notmatch 'Must be an administrator')) { $exList += ('进程：' + [string]$x) } }
+    foreach ($x in @($mp.ExclusionExtension)) { if ($x -and ([string]$x -notmatch 'Must be an administrator')) { $exList += ('扩展名：' + [string]$x) } }
+    $o.exclusions = $exList.Count
+    $o.exclusion_list = @($exList | Select-Object -First 30)
+  } catch {}
+}
 try {
   $o.services = @(Get-Service -Name WinDefend,WdNisSvc,Sense,SecurityHealthService -ErrorAction SilentlyContinue | ForEach-Object {
     [pscustomobject]@{ name=[string]$_.Name; status=[string]$_.Status }
   })
-} catch {}
-try {
-  $mp = Get-MpPreference -ErrorAction SilentlyContinue
-  $exList = @()
-  foreach ($x in @($mp.ExclusionPath | Where-Object { $_ })) { $exList += ('路径：' + [string]$x) }
-  foreach ($x in @($mp.ExclusionProcess | Where-Object { $_ })) { $exList += ('进程：' + [string]$x) }
-  foreach ($x in @($mp.ExclusionExtension | Where-Object { $_ })) { $exList += ('扩展名：' + [string]$x) }
-  $o.exclusions = $exList.Count
-  $o.exclusion_list = @($exList | Select-Object -First 30)
 } catch {}
 try {
   $plat = Get-ChildItem (Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform') -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1

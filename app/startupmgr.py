@@ -227,7 +227,50 @@ ConvertTo-Json -InputObject ([ordered]@{tasks=$tasks; lnks=$lnks}) -Compress -De
 """
 
 
+_SIG_DISK_LOADED = False
+
+
+def _sig_disk_file() -> str:
+    return os.path.join(paths.DATA_DIR, "startup_sigcache.json")
+
+
+def _sig_disk_load() -> None:
+    """首次用时把上次的 Authenticode 结果读进内存（按 mtime_ns + size 失效）。"""
+    global _SIG_DISK_LOADED
+    if _SIG_DISK_LOADED:
+        return
+    _SIG_DISK_LOADED = True
+    try:
+        with open(_sig_disk_file(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if isinstance(v, dict) and isinstance(v.get("r"), dict) and "m" in v and "s" in v:
+                    key = str(k)
+                    if key not in _SIG_CACHE:
+                        _SIG_CACHE[key] = ((int(v["m"]), int(v["s"])), v["r"])
+    except Exception:
+        pass
+
+
+def _sig_disk_save() -> None:
+    p = _sig_disk_file()
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        payload = {}
+        for k, (tok, r) in list(_SIG_CACHE.items())[:800]:
+            if isinstance(tok, tuple) and len(tok) == 2 and isinstance(r, dict):
+                payload[k] = {"m": int(tok[0]), "s": int(tok[1]), "r": r}
+        tmp = p + ".tmp.%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+
 def _sig_lookup(paths_list: list) -> dict:
+    _sig_disk_load()
     need = []
     for p in paths_list:
         if not p:
@@ -250,10 +293,15 @@ def _sig_lookup(paths_list: list) -> dict:
             res = winapi.verify_signatures(uniq, timeout=60)
         except Exception:
             res = {}
+        changed = False
         with _SIG_LOCK:
             for key, p, token in need:
                 r = res.get(p.lower()) or res.get(key) or {}
-                _SIG_CACHE[key] = (token, r)
+                if r:
+                    _SIG_CACHE[key] = (token, r)
+                    changed = True
+        if changed:
+            _sig_disk_save()
     out = {}
     for p in paths_list:
         if not p:
@@ -433,7 +481,7 @@ def _collect_tasks(ps, st: dict) -> list:
         state = str(x.get("state") or "").strip()
         action = str(x.get("action") or "").strip()
         iid = _item_id("task", full.lower())
-        enabled = state.lower() != "disabled"
+        enabled = state.lower() != "disabled" and iid not in (st.get("disabled") or {})
         out.append({
             "id": iid, "kind": "task", "name": name, "command": action,
             "location": "登录计划任务 " + path, "source": "登录计划任务",
@@ -693,6 +741,78 @@ def prewarm(persist_snapshot: dict | None = None) -> dict:
         return {"ok": False, "items": [], "counts": {}}
 
 
+_PS_CACHE_TTL = 300.0
+
+
+def _ps_cache_file() -> str:
+    return os.path.join(paths.DATA_DIR, "startup_tasks_cache.json")
+
+
+def _tasks_fp() -> str:
+    """给计划任务目录 + 启动文件夹做轻量指纹：新增/删除/改动任务文件或快捷方式后缓存自动失效。"""
+    h = hashlib.sha1()
+    try:
+        tdir = os.path.join(_sysroot(), "System32", "Tasks")
+        for dp, dn, fn in os.walk(tdir):
+            dn.sort()
+            fn.sort()
+            if os.path.normcase(dp) == os.path.normcase(tdir):
+                dn[:] = [d for d in dn if d.lower() != "microsoft"]
+            for f in fn:
+                fp = os.path.join(dp, f)
+                try:
+                    st = os.stat(fp)
+                    h.update(("%s|%d|%d\n" % (fp.lower(), st.st_mtime_ns, st.st_size)).encode("utf-8", "replace"))
+                except OSError:
+                    pass
+    except Exception:
+        pass
+    for d, _label in _startup_dirs():
+        try:
+            for n in sorted(os.listdir(d)):
+                fp = os.path.join(d, n)
+                try:
+                    if os.path.isfile(fp):
+                        st = os.stat(fp)
+                        h.update(("S|%s|%d|%d\n" % (fp.lower(), st.st_mtime_ns, st.st_size)).encode("utf-8", "replace"))
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return h.hexdigest()[:20]
+
+
+def _load_ps_cache(fp: str):
+    try:
+        with open(_ps_cache_file(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and d.get("fp") == fp and isinstance(d.get("ps"), dict):
+            if 0 <= time.time() - float(d.get("ts") or 0.0) < _PS_CACHE_TTL:
+                return d["ps"]
+    except Exception:
+        pass
+    return None
+
+
+def _save_ps_cache(fp: str, ps: dict) -> None:
+    try:
+        p = _ps_cache_file()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp.%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"fp": fp, "ts": time.time(), "ps": ps}, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+
+def _invalidate_ps_cache() -> None:
+    try:
+        os.remove(_ps_cache_file())
+    except OSError:
+        pass
+
+
 def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dict:
     now = time.time()
     with _LOCK:
@@ -711,7 +831,12 @@ def list_items(force: bool = False, persist_snapshot: dict | None = None) -> dic
                         "ts_str": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(disk.get("ts") or now))),
                         "counts": disk.get("counts") or {}, "items": disk.get("items") or [],
                         "cached": True, "stale": True, "refreshing": True, "admin": bool(disk.get("admin"))}
-    ps = _ps_json(_TASKS_LNKS_PS, timeout=25)
+    _fp = _tasks_fp()
+    ps = _load_ps_cache(_fp)
+    if ps is None:
+        ps = _ps_json(_TASKS_LNKS_PS, timeout=25)
+        if isinstance(ps, dict):
+            _save_ps_cache(_fp, ps)
     st = _load_state()
     with _LOCK:
         active_ids = []
@@ -851,6 +976,7 @@ def set_enabled(item_id: str, enable: bool, persist_snapshot: dict | None = None
             ok, msg = _do_disable(it, st)
         if ok:
             _save_state(st)
+            _invalidate_ps_cache()
             _CACHE["ts"] = 0.0
             _CACHE["data"] = None
         return {"ok": ok, "msg": msg, "id": item_id, "enabled": bool(enable)}
@@ -1059,6 +1185,7 @@ def restore_all(persist_snapshot: dict | None = None) -> dict:
             else:
                 failed.append(msg)
         _save_state(st)
+        _invalidate_ps_cache()
         _CACHE["ts"] = 0.0
         _CACHE["data"] = None
         return {"ok": not failed, "restored": restored, "failed": failed,

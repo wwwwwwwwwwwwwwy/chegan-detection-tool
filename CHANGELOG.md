@@ -15,6 +15,27 @@
 
 ---
 
+## v2027.1.1.1（2027-01-01）
+
+### 性能专项：把最费电的两处“慢性 CPU”和启动项重扫压下去
+
+**一、Defender 守护查询 2.0–2.2 秒 → 0.5–0.6 秒（每 20 秒一次）**
+- 实测：`_QUERY_SCRIPT` 里 `Get-MpComputerStatus` 首次调用 1380 ms（Defender 模块导入慢），`Get-MpPreference` 被调了两次（各 ~70–95 ms），每次 `ps_query` 合计 2.0–2.2 秒，每 20 秒一轮 ≈ 常驻占掉约 10% 单核，是监控进程 CPU 的最大来源。
+- 修正 `app/defguard.py` `_QUERY_SCRIPT`：直接 `Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus`（首次 ~60–100 ms，第二次 ~35 ms）与 `MSFT_MpPreference`（ASR 与排除项共用同一个对象），CIM 失败时才回退 `Get-MpComputerStatus` / `Get-MpPreference`；排除项过滤非管理员时的 `Must be an administrator` 占位串。
+- 实测本机 `defguard.ps_query()`：2237 / 2003 ms → 639 / 518 / 508 ms，字段（service/antivirus/realtime/behavior/ioav/tamper/sig/asr=12）完全一致。
+
+**二、启动项：签名与计划任务目录持久缓存（冷启动后首扫仍快，手动刷新 3.9 秒 → 0.02–0.05 秒）**
+- 实测拆分（隔离环境）：`_ps_json`（Get-ScheduledTask + .lnk 解析）1410 ms，`_sig_lookup`（37 个文件 Authenticode，另起 PowerShell）1931 ms，服务注册表 14 ms，其余 <10 ms。
+- `app/startupmgr.py`：
+  - 新增 `startup_sigcache.json`：`_sig_lookup` 的 (mtime_ns, size, 签名结果) 写入用户数据目录，启动后首次调用加载，文件没变就不再调 `winverify` PowerShell；签名校验失败（空结果）不落盘，留待重试。
+  - 新增 `startup_tasks_cache.json`：`_ps_json` 的 Get-ScheduledTask + .lnk 结果按「`C:\Windows\System32\Tasks`（排除 Microsoft 子目录）内所有任务文件 mtime/size + 两个启动文件夹内容」的 SHA-1 指纹缓存 5 分钟；本工具禁用/启用/恢复启动项后主动失效（`_invalidate_ps_cache`）；`_collect_tasks` 对已记录禁用项以本地状态为准。
+  - 实测（隔离数据目录，模拟重启）：首次冷扫 2882 ms → 清内存缓存/签名内存后重扫 49.0 ms（同一批 133 项、risk 2 / warn 12 一致）→ 再次 22.5 ms；磁盘缓存命中的非强制查询 <1 ms。
+- 与 v2026.12.28.1 的服务启动 6 秒预热、磁盘缓存秒开和前端 bg 追拉配合：首次打开依然秒开，手动「刷新列表」不再等 3.9 秒。
+
+**验证**
+- `tools/test_free_enhancements.py` 新增 7 项断言（CIM 类静态检查、`ps_query` 实跑无 N/A、签名磁盘缓存写入、清内存后从磁盘秒回、任务目录缓存写入、缓存命中时不调 PowerShell、指纹变化时重新调 PowerShell）并 ALL PASS。
+- 版本 v2027.1.1.1。
+
 ## v2026.12.28.3（2026-12-28）
 
 ### 修复：扫描线程 `_detect_new_processes` / `_push_alert` 对缺字段进程字典不设防（历史 KeyError 根因）

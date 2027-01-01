@@ -17,8 +17,8 @@
     },
     {
       "path": "app/defguard.py",
-      "sha256": "b751f97f9a5e60d934238c4923820a57542636a8ddecd39123e1f924fb522832",
-      "size": 32606
+      "sha256": "1131986c3e89d21352e579848105ae5ab049160cc0905b7c4b839dd224b1effe",
+      "size": 33463
     },
     {
       "path": "app/devtrust.py",
@@ -187,8 +187,8 @@
     },
     {
       "path": "app/startupmgr.py",
-      "sha256": "86f1fa16c6c3b6391e5ec0c1c24a72f08c5d420c70566743ab412413081474e1",
-      "size": 47838
+      "sha256": "09c02454a2f7328633bfc25a9c8a7f27f51764da0921a822fe070d376c7077ee",
+      "size": 51923
     },
     {
       "path": "app/stopdjvu.py",
@@ -222,8 +222,8 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "866b02a208ec5c1a982fef2bf1dbaeb681740f3ab15981a0afd45003fab6258f",
-      "size": 2415
+      "sha256": "19a45f84eacf116906522a332cc07daf3a5e5184260c81c6a5a1fd44e550b573",
+      "size": 2413
     },
     {
       "path": "app/watch.py",
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 修复扫描线程对缺字段进程字典不设防导致的历史 KeyError: level（12-23、12-27 各中断过一轮扫描；现在全程 .get() 兜底）。",
-  "published_at": "2026-12-28T06:28:57Z",
+  "notes": "· 性能：Defender 守护状态查询改为直接读取 CIM 类（MSFT_MpComputerStatus / MSFT_MpPreference），每 20 秒一次的查询从 2.0–2.2 秒降到 0.5–0.6 秒，常驻 CPU 明显下降。\n· 性能：启动项签名结果与计划任务目录结果持久缓存——文件/任务没变就不再重复起 PowerShell；冷启动预热后，手动刷新启动项列表从 3.6–3.9 秒降到 0.02–0.05 秒，重启后首次重扫约 49 毫秒。",
+  "published_at": "2027-01-01T12:45:07Z",
   "schema": 1,
-  "sig_v2": "lT0ID7kM4gFXnyDcjxFx4iL/UOGmuf2Bmsd0D1RZX+tDm972mg5P/XanMkT+3SXVBIjBvahd3LAILMTjmzGbDg==",
-  "tag": "v2026.12.28.3",
-  "version": "2026.12.28.3"
+  "sig_v2": "LnmD50+j9hR2L5dsJaFc+1lZO9LY0XZt1a0x9GIjOnlqFY26wPA90BWo9Dvj3nelhOSZbs8T4Tid4rnqdawQBQ==",
+  "tag": "v2027.1.1.1",
+  "version": "2027.1.1.1"
 }

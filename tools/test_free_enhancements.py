@@ -801,6 +801,72 @@ finally:
         try: _wr.DeleteKey(_wr.HKEY_CURRENT_USER, _p)
         except Exception: pass
 
+# ---------------- v2027.1.1.1 性能：Defender CIM 查询 / 启动项签名与任务目录持久缓存 ----------------
+print("== perf: defender CIM + startup caches (v2027.1.1.1) ==")
+import defguard as _dg
+_qcode = "\n".join(_l for _l in _dg._QUERY_SCRIPT.splitlines() if not _l.strip().startswith("#"))
+check("defguard query uses direct CIM classes",
+      "Get-CimInstance" in _qcode and "MSFT_MpComputerStatus" in _qcode
+      and "MSFT_MpPreference" in _qcode and _qcode.count("Get-MpPreference") <= 1
+      and "Must be an administrator" in _qcode)
+_t0 = time.time()
+_q = _dg.ps_query()
+_dt = (time.time() - _t0) * 1000
+check("defguard ps_query works via CIM (no N/A exclusions)",
+      isinstance(_q, dict) and _q.get("ok") is True and _dt < 3000
+      and not any("administrator" in str(x) for x in (_q.get("exclusion_list") or [])),
+      (round(_dt), (_q or {}).get("ok"), (_q or {}).get("error")))
+_sm._CACHE["ts"] = 0.0
+_sm._CACHE["data"] = None
+_probe = r"C:\Windows\System32\cmd.exe"
+_r1 = _sm._sig_lookup([_probe])
+_sigf = _sm._sig_disk_file()
+check("signature disk cache written", os.path.isfile(_sigf) and os.path.getsize(_sigf) > 100, _sigf)
+_sm._SIG_CACHE.clear()
+_sm._SIG_DISK_LOADED = False
+_t0 = time.time()
+_r2 = _sm._sig_lookup([_probe])
+_dt = (time.time() - _t0) * 1000
+_kprobe = os.path.normcase(_probe)
+check("signature disk cache reloads instantly",
+      bool(_r2.get(_kprobe)) and _r2.get(_kprobe) == _r1.get(_kprobe) and _dt < 200, round(_dt, 1))
+# 先确保任务目录缓存已由一次真实扫描写好
+_sm._CACHE["ts"] = 0.0
+_sm._CACHE["data"] = None
+_sm.list_items(force=True, persist_snapshot={})
+_tasksf = _sm._ps_cache_file()
+check("tasks ps cache written", os.path.isfile(_tasksf))
+_sm._CACHE["ts"] = 0.0
+_sm._CACHE["data"] = None
+_orig_ps_json = _sm._ps_json
+_ps_calls = []
+
+
+def _fake_ps_json(*a, **k):
+    _ps_calls.append(1)
+    return {"tasks": [], "lnks": {}}
+
+
+_sm._ps_json = _fake_ps_json
+try:
+    _t0 = time.time()
+    _wr = _sm.list_items(force=True, persist_snapshot={})
+    _dt = (time.time() - _t0) * 1000
+    check("tasks ps cache hit skips powershell",
+          len(_ps_calls) == 0 and _dt < 1500 and _wr.get("ok") is True and len(_wr.get("items") or []) > 50,
+          (len(_ps_calls), round(_dt), len(_wr.get("items") or [])))
+    _orig_fp = _sm._tasks_fp
+    _sm._tasks_fp = lambda: "changed-fp-xyz"
+    try:
+        _sm.list_items(force=True, persist_snapshot={})
+        check("tasks fingerprint change triggers fresh powershell", len(_ps_calls) == 1, len(_ps_calls))
+    finally:
+        _sm._tasks_fp = _orig_fp
+finally:
+    _sm._ps_json = _orig_ps_json
+    _sm._CACHE["ts"] = 0.0
+    _sm._CACHE["data"] = None
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)
