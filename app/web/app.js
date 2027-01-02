@@ -1320,7 +1320,7 @@ function renderNetTable(net) {
     if (f.proc_untrusted) tags.push(`<span class="tag warn">${esc(T('tag_unsigned'))}</span>`);
     const offMap = {
       official: ['ok', '官方地址'], thirdparty: ['', '厂商域名'],
-      mismatch: ['bad', '非发布者官方域名'], unofficial: ['warn', '域名待核对'], unknown: ['dim', '域名未知'],
+      mismatch: ['warn', '非发布者官方域名'], unofficial: ['warn', '域名待核对'], unknown: ['dim', '域名未知'],
     };
     if (f.official_status && offMap[f.official_status]) {
       tags.push(`<span class="tag ${offMap[f.official_status][0]}" title="${esc(f.official_zh || '')}">${esc(offMap[f.official_status][1])}</span>`);
@@ -1486,7 +1486,7 @@ function renderNetDetail(d) {
         <dt>地址归属</dt><dd>${esc(d.ip_scope_zh)}</dd>
         <dt>域名（本机 DNS 缓存）</dt><dd>${(d.domains && d.domains.length) ? `<span class="mono">${d.domains.map(esc).join('、')}</span>` : '<span class="dim">无记录（直连 IP 或加密 DNS / DoH）</span>'}</dd>
         <dt>官方地址核验</dt><dd>${d.official_zh
-          ? `<span class="tag ${d.official_status === 'official' ? 'ok' : d.official_status === 'mismatch' ? 'bad' : d.official_status === 'thirdparty' ? '' : d.official_status === 'unofficial' ? 'warn' : 'dim'}">${esc(d.official_status === 'official' ? '官方地址' : d.official_status === 'mismatch' ? '非发布者官方域名' : d.official_status === 'thirdparty' ? '厂商域名' : d.official_status === 'unofficial' ? '域名待核对' : '域名未知')}</span> ${esc(d.official_zh)}`
+          ? `<span class="tag ${d.official_status === 'official' ? 'ok' : d.official_status === 'mismatch' ? 'warn' : d.official_status === 'thirdparty' ? '' : d.official_status === 'unofficial' ? 'warn' : 'dim'}">${esc(d.official_status === 'official' ? '官方地址' : d.official_status === 'mismatch' ? '非发布者官方域名' : d.official_status === 'thirdparty' ? '厂商域名' : d.official_status === 'unofficial' ? '域名待核对' : '域名未知')}</span> ${esc(d.official_zh)}`
           : '<span class="dim">暂无核验结果</span>'}</dd>
         <dt>IP 位置（离线库）</dt><dd class="${d.geo_highlight ? 'geo-hot' : ''}">${esc(d.geo_region || '未知')}${d.geo_ok && d.official_status !== 'official' ? '<br><span class="dim">来源：本地 ip2region 离线库（国家 / 省 / 市 / ISP），不联网查询</span>' : ''}</dd>
         <dt>端口分类</dt><dd>${esc(d.port_class === 'silverfox' ? '银狐公开报告点名的 C2 端口段'

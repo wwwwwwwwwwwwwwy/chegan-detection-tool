@@ -24,8 +24,8 @@ VENDORS = {
     "google": ("谷歌", ("google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "googlevideo.com",
                       "google-analytics.com", "googletagmanager.com", "googleadservices.com", "googlesyndication.com",
                       "doubleclick.net", "youtube.com", "ytimg.com", "ggpht.com", "gvt1.com", "gvt2.com", "1e100.net",
-                      "gmail.com", "google.cn", "google.com.hk", "withgoogle.com", "android.com", "gcr.io", "google",
-                      "goo.gl", "g.co", "recaptcha.net", "googletagservices.com")),
+                      "gmail.com", "google.cn", "google.com.hk", "withgoogle.com", "android.com", "gcr.io",
+                      "google", "goo.gl", "g.co", "recaptcha.net", "googletagservices.com")),
     "tencent": ("腾讯", ("qq.com", "tencent.com", "tencent-cloud.net", "tencent-cloud.com", "qcloud.com", "gtimg.com",
                        "gtimg.cn", "qpic.cn", "qlogo.cn", "qzone.com", "weixin.qq.com", "wechat.com", "weixinbridge.com",
                        "wx.qq.com", "myqcloud.com", "tencentmusic.com", "qqmusic.com", "gdtimg.com", "idqqimg.com",
@@ -63,7 +63,7 @@ VENDORS = {
     "lenovo": ("联想", ("lenovo.com", "lenovo.com.cn")),
     "deepseek": ("DeepSeek", ("deepseek.com", "deepseek.ai")),
     "opencode": ("OpenCode", ("opencode.ai",)),
-    "qq": ("腾讯", ("qq.com",)),
+    "python": ("Python", ("python.org", "pythonhosted.org", "pypi.org", "files.pythonhosted.org")),
     "github": ("GitHub", ("github.com", "githubusercontent.com", "githubassets.com", "github.io")),
     "cloudflare": ("Cloudflare", ("cloudflare.com", "cloudflare-dns.com", "cloudflareclient.com")),
     "akamai": ("Akamai", ("akamai.net", "akamaiedge.net", "akamaitechnologies.com", "akamaihd.net")),
@@ -83,6 +83,7 @@ _SIGNER_KEYS = [
     ("bilibili", "bilibili"), ("哔哩哔哩", "bilibili"), ("jetbrains", "jetbrains"), ("adobe", "adobe"),
     ("mozilla", "mozilla"), ("realtek", "realtek"), ("瑞昱", "realtek"), ("asustek", "asus"), ("asus", "asus"),
     ("华硕", "asus"), ("lenovo", "lenovo"), ("联想", "lenovo"), ("deepseek", "deepseek"), ("github", "github"),
+    ("anomaly innovations", "opencode"),
 ]
 
 
@@ -107,9 +108,13 @@ def vendor_from_domain(domain: str) -> str:
     return ""
 
 
-def _pick_domain(domains: list) -> str:
-    """一个 IP 在 DNS 缓存里可能对应多个域名：优先选属于已知厂商官方域名的那个，其次取第一个。"""
+def _pick_domain(domains: list, prefer_vendor: str = "") -> str:
+    """一个 IP 在 DNS 缓存里可能对应多个域名：优先选属于进程发布者官方域名的，其次任意已知厂商域名，最后取第一个。"""
     ds = [str(x).strip().rstrip(".").lower() for x in (domains or []) if str(x).strip()]
+    if prefer_vendor:
+        for d in ds:
+            if vendor_from_domain(d) == prefer_vendor:
+                return d
     for d in ds:
         if vendor_from_domain(d):
             return d
@@ -118,8 +123,8 @@ def _pick_domain(domains: list) -> str:
 
 def classify_official(domain: str, signer_cn: str, domains: list) -> dict:
     """返回 {domain, domains, official_status, official_zh, signer_vendor, domain_vendor}。"""
-    d = _pick_domain([domain] + list(domains or [])) if domain else _pick_domain(domains or [])
     sv = vendor_from_signer(signer_cn)
+    d = _pick_domain(([domain] if domain else []) + list(domains or []), sv)
     dv = vendor_from_domain(d) if d else ""
     signer_zh = VENDORS.get(sv, ("", ()))[0] or (str(signer_cn or "")[:40] if signer_cn else "")
     dom_zh = VENDORS.get(dv, ("", ()))[0] if dv else ""
@@ -134,10 +139,15 @@ def classify_official(domain: str, signer_cn: str, domains: list) -> dict:
             zh = "官方地址：" + d + "（属于进程发布者 " + signer_zh + " 的官方域名）"
         elif sv:
             status = "mismatch"
-            zh = "非发布者官方域名：" + d + " 属于 " + dom_zh + "，但进程签名发布者是 " + signer_zh + "，请重点核对"
+            zh = ("非发布者官方域名：" + d + " 属于 " + dom_zh + "，但进程签名发布者是 " + signer_zh +
+                  "（浏览器 / 通用运行时 / 聊天软件访问第三方网站属正常；系统进程或服务访问陌生厂商域名请重点核对）")
         else:
             status = "thirdparty"
-            zh = "已知厂商域名（" + dom_zh + "）：" + d + "；但进程发布者未知 / 未签名"
+            if signer_cn:
+                zh = ("已知厂商域名（" + dom_zh + "）：" + d + "；但进程发布者（" + str(signer_cn)[:40] +
+                      "）不在内置厂商对照表里，无法按发布者确认是否为其官方域名，需核对")
+            else:
+                zh = "已知厂商域名（" + dom_zh + "）：" + d + "；但进程发布者未知 / 未签名"
     else:
         status = "unofficial"
         if sv:
@@ -202,8 +212,9 @@ def enrich_flow(flow: dict, dns_map: dict | None = None) -> dict:
             scope = "public" if flow.get("ip_scope_zh") == "公网" else "unknown"
         geo = geo_of(rip, scope)
         flow.update(geo)
+        # 仅对确有异常信号的公网流标红位置；单纯的「域名 ≠ 进程发布者」不作为异常（浏览器访问任何网站都会如此）
         abnormal = (str(flow.get("level") or "") in ("critical", "high") or bool(flow.get("ioc_ip"))
-                    or bool(flow.get("proc_untrusted")) or str(flow.get("official_status") or "") == "mismatch")
+                    or bool(flow.get("proc_untrusted")))
         flow["geo_highlight"] = bool(abnormal and scope == "public")
     except Exception:
         pass

@@ -132,8 +132,8 @@
     },
     {
       "path": "app/netintel.py",
-      "sha256": "57ea57f444a8f7595a7adcdad34d8d9b295962db03375470bceac31a9f0b0f00",
-      "size": 13066
+      "sha256": "2ac0dbb283c07c0f911e65747d11232ba0f1b6c15858d2cab0c8f88786f15e04",
+      "size": 13874
     },
     {
       "path": "app/netmon.py",
@@ -252,7 +252,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "63611d490c352a73ac2654a6c5aa041c9a1e5c51a787e6322a55316146485719",
+      "sha256": "db07f0a1bdd394339fb50b108e6cd9118af6c012a7e9eb51f70a2edf3b0eebeb",
       "size": 2413
     },
     {
@@ -262,8 +262,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "008dffd76cf757057fa5192729d4dbbbd2eb72c56dd2e95a3fb1aeea2241dd29",
-      "size": 140946
+      "sha256": "c99103cef103e4e5979bc8f784b4e442f85c16b76ee86132844ce2a475204a62",
+      "size": 140948
     },
     {
       "path": "app/web/apple-ui.css",
@@ -368,10 +368,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "网络监控：每条外联显示远端 IP:端口、域名（本机 DNS 缓存）、官方地址核验（是否属于进程发布者的官方域名）、离线 IP 归属地（国家/省/市/运营商；异常公网地址标红）。\n文件打开前拦截：后台无感预检新落盘文件，新增压缩包炸弹、PPT/Office 内嵌对象与远程模板注入、旧版 Office 宏、PDF 脚本与启动动作；高危文件在打开前自动移入隔离区并弹置顶窗（可还原 / 保持隔离）。\n公共网络安全防护：连接新网络自动检查网关 MAC 变化 / 同一网关多个 MAC（ARP 投毒）、DNS 缓存投毒、hosts 劫持、系统代理、开放 WiFi、防火墙；异常时弹窗让用户选「立即断网隔离 / 开防火墙并继续 / 信任该网络 / 先不处理」。只做本机防御（断本机网卡、开防火墙、阻断入站 135/139/445/3389），不攻击网络、不瘫痪网络。",
-  "published_at": "2027-01-02T10:08:09Z",
+  "notes": "修正官方地址核验：① OpenCode（Anomaly Innovations 签名）访问 opencode.ai 正确判为官方地址；② 发布者不在内置厂商表时如实写出发布者名称，不再误写“未知/未签名”；③ 同一 IP 多个域名时优先取发布者自己的官方域名；④ 「非发布者官方域名」改为黄色提醒并补充说明（浏览器/通用运行时访问第三方网站属正常），红色「异常地址位置」只标确有异常信号（高危/严重、命中 IOC、进程签名不可信）的公网流。",
+  "published_at": "2027-01-02T10:16:48Z",
   "schema": 1,
-  "sig_v2": "Oht4DC9qzCRV+O54opjWCe91z5Li+LBbGS4ydKBKR1dyz33nOFyDcCOgsAhTYYTID1n8TiPv7u0J/ea3Cz6WBg==",
-  "tag": "v2027.1.3.1",
-  "version": "2027.1.3.1"
+  "sig_v2": "V+sVh8WRl9/SGVcWlUIW8tx/rDQggel6ivRpgL8d7jDsi5lX6c7qnRzzGt8Q3iqoA+HQScF3rW0cbWh/CL0cCQ==",
+  "tag": "v2027.1.3.2",
+  "version": "2027.1.3.2"
 }
