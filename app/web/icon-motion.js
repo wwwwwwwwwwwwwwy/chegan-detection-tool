@@ -228,12 +228,14 @@
       return out;
     },
 
-    /* 诱捕沙箱：终端里把提示符 >_ 重新敲出来（描线出现），屏幕不抖。 */
+    /* 诱捕沙箱：终端里把提示符 >_ 重新敲出来（描线出现），屏幕不抖。
+       注意图标里屏幕是 <rect>、不是 <path> —— querySelectorAll('path') 只有 2 个：
+       [底边线, 提示符 >_]，提示符要取最后一个，别按 3 个 path 判断。 */
     vmlab: function (icon) {
       var paths = icon.querySelectorAll('path');
       var out = [];
-      if (paths.length >= 3) {
-        var prompt = paths[2];
+      if (paths.length >= 2) {
+        var prompt = paths[paths.length - 1];
         prepDraw(prompt);
         var typed = run(prompt, [
           { strokeDashoffset: '1' },

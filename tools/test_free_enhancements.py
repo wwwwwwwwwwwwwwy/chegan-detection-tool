@@ -1355,6 +1355,9 @@ _tabs_im = _re_im.findall(r'class="tab[^"]*"\s+data-tab="([a-z0-9_-]+)"', _h3)
 _missing_im = [t for t in _tabs_im if (t + ": function") not in _im]
 check("icon-motion MOTIONS covers every sidebar tab (incl. harden/vmlab)",
       len(_tabs_im) >= 10 and not _missing_im and "harden: function" in _im and "vmlab: function" in _im, (_tabs_im, _missing_im))
+_vm_fn = _im[_im.index("vmlab: function"):_im.index("gear: function")]
+check("vmlab motion targets prompt path (svg has rect + 2 paths; uses last path)",
+      "paths[paths.length - 1]" in _vm_fn and "paths[2]" not in _vm_fn and "duration: 420" in _vm_fn)
 
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
