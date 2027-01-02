@@ -819,7 +819,7 @@
       root.innerHTML = `<div class="hd-card"><div class="hd-virtnote">${esc(TX('正在读取…', '读取中…'))}</div></div>`;
       return;
     }
-    const sig = JSON.stringify([d.ts, d.saved_ids, d.items.map((x) => [x.id, x.on, x.managed, x.state_zh, x.detail]), d.admin]);
+    const sig = JSON.stringify([d.ts, d.saved_ids, d.items.map((x) => [x.id, x.on, x.managed, x.state_zh, x.detail]), d.admin, HD.busy]);
     if (sig === HD.sig && root.dataset.rendered === '1') return;
     HD.sig = sig;
     root.dataset.rendered = '1';
@@ -828,6 +828,7 @@
     const onN = toggles.filter((x) => x.on).length;
     if (sum) {
       sum.innerHTML = `<b>${esc(TX('已开启', '已加固'))} ${onN} / ${toggles.length}</b> ` +
+        (HD.busy ? `<span class="tag warn">${esc(TX('正在修改并重新检查，请稍候…（约 10 秒）', '正在应用并刷新…'))}</span> ` : '') +
         (d.admin ? `<span class="wsub">${esc(TX('开关修改立即生效（标注“需重启”的除外）；首次修改前自动保存原值，随时可恢复', '修改立即写入系统并记录原值，支持一键恢复'))}</span>`
                  : `<span style="color:var(--crit)">${esc(TX('当前不是管理员权限，开关只能查看、不能修改（请用管理员身份运行）', '非管理员：只读，修改需管理员权限'))}</span>`) +
         ((d.saved_ids || []).length ? ` <span class="tag ok">${esc(TX('本工具已改过 ' + d.saved_ids.length + ' 项', '已修改 ' + d.saved_ids.length + ' 项'))}</span>` : '');
@@ -898,6 +899,7 @@
     });
     if (!okb) { if (inputEl) inputEl.checked = !on; return; }
     HD.busy = true;
+    HD.sig = '';
     try {
       hdRender();
       const r = await api('/api/harden/toggle', { id: id, on: !!on });

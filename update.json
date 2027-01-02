@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "73f42140000e3d4d1bd6c34f8a3d34399e75eebaabc758e91bee3de104a747c7",
+      "sha256": "1768cd8366d69614de2b897d57a0e081edfab3977ed51028fe80068736581bf5",
       "size": 2413
     },
     {
@@ -317,8 +317,8 @@
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "563ddbe7d9a24d8a2db3677b437d38c6120e09097d5fc261da9767cc73d12b76",
-      "size": 64401
+      "sha256": "b07d44ba4c9b263e0b483fe32e5ed4c8a6ca0fd59eec312d581ae6a3fb6ca03a",
+      "size": 64588
     },
     {
       "path": "app/web/icon-motion.js",
@@ -378,10 +378,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修复安全加固：TLS 1.0/1.1 开关的原值记录缺少 HKLM 根键，导致关闭/恢复原始设置时删除操作落到了 HKCU，HKLM 下的禁用值没被清掉（开关恢复后仍显示已开启）；现已修复并用管理员权限清理残留注册表值。关闭加密 DNS 恢复原 DNS 后，解析测试改为最多重试 4 次（每次间隔 600ms），避免清空缓存瞬间偶发误报。",
-  "published_at": "2027-01-02T11:18:42Z",
+  "notes": "修复安全加固页开关交互：点击开关确认后，接口处理约 12–14 秒内界面原先不刷新、复选框保持勾选却不代表已写入；现在修改中会显示「正在修改并重新检查，请稍候…（约 10 秒）」，所有开关禁用，接口返回后按系统真实状态重绘。",
+  "published_at": "2027-01-02T11:29:14Z",
   "schema": 1,
-  "sig_v2": "vcCST1AkDF4eT3hZHuQnNgIJVq4YlCjKsoafuhOt3avXOrXMl0KhUKzCBWz+b1/wHVOpMKBJ20LuQIemuE0DBg==",
-  "tag": "v2027.1.4.3",
-  "version": "2027.1.4.3"
+  "sig_v2": "EAL9Q7DzVykXrvd7kIgfNMW+gUPmNLNrJQxwSupM00PEtmKIkVsroctMYzbF2CbOjU5A9y5bvULw2bJV8r/0Ag==",
+  "tag": "v2027.1.4.4",
+  "version": "2027.1.4.4"
 }
