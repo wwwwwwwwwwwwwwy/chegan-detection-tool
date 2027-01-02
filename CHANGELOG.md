@@ -15,6 +15,28 @@
 
 ---
 
+## v2027.1.2.2（2027-01-02）
+
+### 检测扩展：把常见“看不见的登录 / 劫持点”全扒出来（11 类，新增 PS014）
+
+- `app/persist.py` 新增 `collect_hijack_points()`，只读采集 11 类经典持久化 / 劫持位置（只返回非默认或可疑项）：
+  1. **屏幕保护程序**（`HKCU\Control Panel\Desktop\SCRNSAVE.EXE`，空闲即执行）；
+  2. **AppCertDlls**（`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls`，每个进程创建时加载 DLL，正常为空）；
+  3. **BootExecute**（`Session Manager\BootExecute` 去掉默认 `autocheck autochk *` 后仍有额外命令）；
+  4. **Winlogon 扩展值**：AppSetup / Taskman / Notify / GinaDLL / DebugServerCommand（默认 no）/ VMApplet（偏离默认 `SystemPropertiesPerformance.exe /pagefile`）；
+  5. **UserInitMprLogonScript**（`HKCU\Environment` 登录脚本环境变量）；
+  6. **启动文件夹重定向**：HKCU/HKLM `User Shell Folders` 与 `Shell Folders` 的 Startup / Common Startup 指向非默认目录；
+  7. **Active Setup 可疑 StubPath**（HKLM 64/32 位视图；StubPath 落在可写/临时目录、脚本宿主、网络地址才列；仅用系统 rundll32 加载系统目录 DLL 如 mscories.dll 不误报）；
+  8. **LSA 通知包**（`Notification Packages` 非默认 `scecli` 项，lsass 会加载）；
+  9. **第三方打印监视器**（`Print\Monitors` 非系统自带子键 + Driver DLL）；
+  10. **NetSh 助手**（`HKLM\SOFTWARE\Microsoft\NetSh` 指向非常规路径的 DLL）；
+  11. **时间提供程序**（`W32Time\TimeProviders\*\DllName` 指向系统目录以外 DLL）。
+- 与持久化基线联动：`collect_snapshot()["hijack"]` 记录这些位置的值；`diff_snapshots` 新增 **PS014**（高风险类型或命令含可疑特征 → high，其余如打印监视器变化 → medium）；旧基线没有 `hijack` 键时首轮静默纳入基线不刷告警；首次运行 `_baseline_findings` 对已有劫持点也报 PS014。
+- 与启动项页联动：`startupmgr._collect_other` 追加这些点为「其他登录点与劫持点（只读）」，显示风险原因与路径，不提供一键修改；启动页来源说明同步更新。
+- 本机实测新增 2 条真实只读项：`第三方打印监视器：Appmon (AppMon.dll)`、`第三方打印监视器：Virtual Port Monitor (VirtualMon.dll)`（warn）；AppCertDlls / 屏保 / 登录脚本 / 启动重定向 / LSA 等默认状态均不误报。
+- 验证：`tools/test_free_enhancements.py` 新增 12 项断言（BootExecute 默认/额外、启动重定向判定、rundll32 系统 DLL 不误报 vs 公共目录/脚本宿主判可疑、采集结构、快照 hijack、PS014 high/medium/无变化/旧基线静默、基线发现、startupmgr 只读列出）→ ALL PASS。
+- 版本 v2027.1.2.2。
+
 ## v2027.1.2.1（2027-01-02）
 
 ### 性能第二轮：持久化轮询 2.0 秒 → 0.53 秒 + 窗口隐藏时暂停 2 秒一次的整页轮询

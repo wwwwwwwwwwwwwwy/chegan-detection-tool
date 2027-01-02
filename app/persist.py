@@ -446,6 +446,12 @@ def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
         wmi_d = _collect_wmi()
     elif include_bits:
         bits_d = _collect_bits()
+    hijack = {}
+    try:
+        for hp in collect_hijack_points():
+            hijack[hp["type"] + "|" + hp["key"]] = hp.get("value") or ""
+    except Exception:
+        pass
     return {
         "run": run,
         "winlogon": wl,
@@ -453,6 +459,7 @@ def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
         "ifeo": ifeo,
         "com": com,
         "startup": startup,
+        "hijack": hijack,
         "browser_ext": _collect_browser_ext() if include_browser else {},
         "wmi": wmi_d,
         "bits": bits_d,
@@ -483,6 +490,252 @@ def _com_suspicious(info: dict) -> bool:
     if re.search(r"(?i)(powershell|wscript|cscript|mshta|rundll32|regsvr32|cmd\.exe|/c\s+)", raw):
         return True
     return False
+
+
+# ============================================================ 深度劫持点采集（2027-01-02）
+# 屏保 / AppCertDlls / BootExecute / Winlogon 扩展值 / 登录脚本环境变量 / 启动目录重定向 /
+# Active Setup / LSA 通知包 / 打印监视器 / NetSh 助手 / 时间提供程序。
+_HIJACK_HIGH_TYPES = {"appcertdlls", "bootexecute", "winlogon", "logon_script", "startup_redirect",
+                      "screensaver", "lsa_notification"}
+_PRINT_MONITOR_BUILTIN = {"local port", "standard tcp/ip port", "usb monitor", "wsd port",
+                          "microsoft shared fax monitor", "microsoft shared fax monitor (redirected)"}
+
+
+def _hk_str(hive, path: str, name: str, default: str = "") -> str:
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            v = winreg.QueryValueEx(k, name)[0]
+        if isinstance(v, (list, tuple)):
+            return " ".join(str(x) for x in v if str(x).strip())
+        return str(v or "")
+    except Exception:
+        return default
+
+
+def _hk_values(hive, path: str) -> dict:
+    out = {}
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            i = 0
+            while i < 500:
+                try:
+                    n, v, t = winreg.EnumValue(k, i)
+                except OSError:
+                    break
+                i += 1
+                if t in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+                    out[str(n)] = str(v or "")
+    except Exception:
+        pass
+    return out
+
+
+def _hk_multi(hive, path: str, name: str) -> list:
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            v = winreg.QueryValueEx(k, name)[0]
+        if isinstance(v, (list, tuple)):
+            return [str(x) for x in v if str(x).strip()]
+        return [x for x in str(v or "").replace("\x00", "\n").splitlines() if x.strip()]
+    except Exception:
+        return []
+
+
+def _hk_subkeys(hive, path: str, limit: int = 400) -> list:
+    out = []
+    try:
+        with winreg.OpenKey(hive, path) as k:
+            for i in range(min(winreg.QueryInfoKey(k)[0], limit)):
+                try:
+                    out.append(winreg.EnumKey(k, i))
+                except OSError:
+                    break
+    except Exception:
+        pass
+    return out
+
+
+def _hijack_path_risk(text: str) -> str:
+    """粗判路径/命令是否落在可写目录 / 临时目录 / 脚本宿主 / 网络地址：是则返回 'risk'。"""
+    low = str(text or "").lower()
+    if not low.strip():
+        return ""
+    if _cmd_risky(low) or any(m in low for m in WRITABLE_MARKERS):
+        return "risk"
+    return ""
+
+
+def _hijack_cmd_suspicious(cmd: str) -> bool:
+    """命令是否真正可疑：落在可写/临时目录、脚本宿主、编码/隐藏参数、网络地址；
+    仅用 rundll32 加载系统目录内 DLL（如 mscories.dll,Install）不算可疑。"""
+    low = str(cmd or "").lower()
+    if not low.strip():
+        return False
+    if any(m in low for m in WRITABLE_MARKERS):
+        return True
+    if any(k in low for k in ("-enc", "-windowstyle hidden", "frombase64string", "http://", "https://", "\\\\")):
+        return True
+    if any(k in low for k in ("powershell", "pwsh", "wscript", "cscript", "mshta", "regsvr32", "cmd /c", "cmd.exe /c")):
+        return True
+    if "rundll32" in low:
+        toks = [t.strip('",') for t in str(cmd or "").split() if t.strip('",')]
+        for t in toks[1:]:
+            if ".dll" in t.lower():
+                return not _is_under_sysroot(t.split(",")[0])
+        return False
+    return False
+
+
+def _startup_redirect_bad(actual: str, expected: str) -> bool:
+    """User Shell Folders 的 Startup / Common Startup 是否被改到别处。"""
+    a_raw = str(actual or "").strip()
+    if not a_raw:
+        return False
+    try:
+        a = os.path.normcase(os.path.normpath(os.path.expandvars(a_raw.strip('"'))))
+        e = os.path.normcase(os.path.normpath(os.path.expandvars(str(expected or "").strip('"'))))
+        return a != e
+    except Exception:
+        return a_raw.strip('"').lower() != str(expected or "").strip('"').lower()
+
+
+def _bootexecute_extra(value: str) -> str:
+    toks = [t for t in str(value or "").replace("\t", " ").split(" ") if t]
+    defaults = {"autocheck", "autochk", "*"}
+    return " ".join(t for t in toks if t.lower() not in defaults)
+
+
+def _is_under_sysroot(p: str) -> bool:
+    try:
+        root = os.path.normcase(os.path.expandvars(os.environ.get("SystemRoot") or r"C:\Windows"))
+        full = os.path.normcase(os.path.expandvars(str(p or "").strip().strip('"')))
+        if not os.path.isabs(full):
+            return False
+        return full == root or full.startswith(root + os.sep)
+    except Exception:
+        return False
+
+
+def collect_hijack_points() -> list:
+    """采集经典登录/劫持持久化点（只返回非默认或可疑的项，正常系统大多数为空）。"""
+    pts = []
+
+    def add(typ, key, label, value, location, risk, reason):
+        if risk not in ("ok", "warn", "risk"):
+            risk = "warn"
+        pts.append({"type": typ, "key": str(key)[:80], "label": label, "value": str(value or "")[:300],
+                    "location": location, "risk": risk, "reason": reason})
+
+    try:
+        HKLM, HKCU = winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER
+        # 1) 屏幕保护程序（空闲即执行）
+        scr = _hk_str(HKCU, r"Control Panel\Desktop", "SCRNSAVE.EXE").strip()
+        if scr:
+            r = _hijack_path_risk(scr) or ("warn" if not _is_under_sysroot(scr.strip('"')) else "warn")
+            add("screensaver", "SCRNSAVE.EXE", "屏幕保护程序（空闲自动运行）", scr,
+                r"HKCU\Control Panel\Desktop", "risk" if r == "risk" else "warn",
+                "屏幕保护程序会在空闲时自动启动；请确认是你本人设置的 .scr")
+        # 2) AppCertDlls（每个进程创建时加载 DLL，正常为空）
+        for nm, val in _hk_values(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls").items():
+            add("appcertdlls", nm, "AppCertDlls 进程启动注入", val,
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls", "risk",
+                "AppCertDlls 会让系统在每个进程启动时加载该 DLL；正常 Windows 默认没有这一项")
+        # 3) BootExecute（启动阶段原生程序）
+        be = _hk_str(HKLM, r"SYSTEM\CurrentControlSet\Control\Session Manager", "BootExecute").strip()
+        extra = _bootexecute_extra(be)
+        if extra:
+            add("bootexecute", "BootExecute", "BootExecute 启动前原生命令", be,
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager",
+                "risk" if _hijack_path_risk(extra) else "warn",
+                "BootExecute 默认只有 autocheck autochk *，出现额外命令请核对来源")
+        # 4) Winlogon 扩展值
+        wl = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+        for nm in ("AppSetup", "Taskman", "Notify", "GinaDLL"):
+            v = _hk_str(HKLM, wl, nm).strip()
+            if v:
+                add("winlogon", nm, "Winlogon 扩展值 " + nm, v, "HKLM\\" + wl,
+                    "risk" if _hijack_path_risk(v) else "risk", "Winlogon " + nm + " 默认不存在，被写入通常意味着登录劫持")
+        dbg = _hk_str(HKLM, wl, "DebugServerCommand").strip()
+        if dbg and dbg.lower() != "no":
+            add("winlogon", "DebugServerCommand", "Winlogon DebugServerCommand", dbg, "HKLM\\" + wl, "risk",
+                "Winlogon DebugServerCommand 默认应为 no")
+        vma = _hk_str(HKLM, wl, "VMApplet").strip()
+        if vma and vma.lower() != "systempropertiesperformance.exe /pagefile":
+            add("winlogon", "VMApplet", "Winlogon VMApplet", vma, "HKLM\\" + wl,
+                "risk" if _hijack_path_risk(vma) else "warn", "VMApplet 默认是 SystemPropertiesPerformance.exe /pagefile")
+        # 5) 用户登录脚本环境变量
+        mpr = _hk_str(HKCU, r"Environment", "UserInitMprLogonScript").strip()
+        if mpr:
+            add("logon_script", "UserInitMprLogonScript", "登录脚本环境变量 UserInitMprLogonScript", mpr,
+                r"HKCU\Environment", "risk" if _hijack_path_risk(mpr) else "warn",
+                "UserInitMprLogonScript 会在每次登录时运行；正常个人系统默认不设置")
+        # 6) 启动目录被重定向（User Shell Folders / Shell Folders）
+        appdata = os.environ.get("APPDATA") or ""
+        progdata = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        exp_user_start = os.path.join(appdata, r"Microsoft\Windows\Start Menu\Programs\Startup")
+        exp_common_start = os.path.join(progdata, r"Microsoft\Windows\Start Menu\Programs\Startup")
+        for hive_name, hive, root in (("HKCU", HKCU, r"Software\Microsoft\Windows\CurrentVersion\Explorer"),
+                                      ("HKLM", HKLM, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer")):
+            for sub in ("User Shell Folders", "Shell Folders"):
+                usf = _hk_values(hive, root + "\\" + sub)
+                if hive == HKCU or sub == "User Shell Folders":
+                    act = usf.get("Startup") or ""
+                    if _startup_redirect_bad(act, exp_user_start):
+                        add("startup_redirect", f"{hive}\\{sub}\\Startup", f"启动文件夹被重定向（{hive} {sub}）", act,
+                            f"{hive}\\{root}\\{sub}", "risk" if _hijack_path_risk(act) else "risk",
+                            "用户 Startup 目录被改到非常规位置，开机启动的文件会被转移到别处")
+                actc = usf.get("Common Startup") or ""
+                if _startup_redirect_bad(actc, exp_common_start):
+                    add("startup_redirect", f"{hive}\\{sub}\\Common Startup", f"公共启动文件夹被重定向（{hive} {sub}）", actc,
+                        f"{hive}\\{root}\\{sub}", "risk" if _hijack_path_risk(actc) else "risk",
+                        "公共 Startup 目录被改到非常规位置")
+        # 7) Active Setup 自启动 StubPath（只列可疑：可写目录 / 临时目录 / 脚本宿主 / 网络地址）
+        for root, tag in ((r"SOFTWARE\Microsoft\Active Setup\Installed Components", "64"),
+                          (r"SOFTWARE\WOW6432Node\Microsoft\Active Setup\Installed Components", "32")):
+            n_hit = 0
+            for nm in _hk_subkeys(HKLM, root, 300):
+                sp = _hk_str(HKLM, root + "\\" + nm, "StubPath").strip()
+                if not sp or sp.lower() == "u":
+                    continue
+                if _hijack_cmd_suspicious(sp):
+                    add("active_setup", f"{tag}:{nm}", "Active Setup 可疑 StubPath", sp, "HKLM\\" + root + "\\" + nm,
+                        "risk", "Active Setup 的 StubPath 指向可写/临时目录或脚本宿主，会在新用户首次登录时运行")
+                    n_hit += 1
+                    if n_hit >= 10:
+                        break
+        # 8) LSA 通知包
+        pkgs = _hk_multi(HKLM, r"SYSTEM\CurrentControlSet\Control\Lsa", "Notification Packages")
+        for p in pkgs:
+            if p.strip().lower() not in ("scecli",):
+                add("lsa_notification", "Notification Packages", "LSA 通知包", p, r"HKLM\SYSTEM\CurrentControlSet\Control\Lsa",
+                    "risk" if _hijack_path_risk(p) else "warn", "LSA 通知包默认只有 scecli；多出来的模块会被 lsass 加载")
+        # 9) 打印监视器（打印服务加载其 DLL）
+        pm_root = r"SYSTEM\CurrentControlSet\Control\Print\Monitors"
+        for nm in _hk_subkeys(HKLM, pm_root, 100):
+            if nm.strip().lower() in _PRINT_MONITOR_BUILTIN:
+                continue
+            drv = _hk_str(HKLM, pm_root + "\\" + nm, "Driver").strip()
+            add("print_monitor", nm, "第三方打印监视器", drv or "(无 Driver)", "HKLM\\" + pm_root + "\\" + nm,
+                "risk" if _hijack_path_risk(drv) else "warn",
+                "非系统自带打印监视器会随打印服务加载 DLL；若是打印机/虚拟打印软件自带可忽略，否则请核对")
+        # 10) NetSh 助手（只列可疑路径）
+        for nm, val in _hk_values(HKLM, r"SOFTWARE\Microsoft\NetSh").items():
+            if _hijack_path_risk(val) == "risk" or (os.path.isabs(val.strip('"')) and not _is_under_sysroot(val)):
+                add("netsh", nm, "NetSh 助手 DLL", val, r"HKLM\SOFTWARE\Microsoft\NetSh",
+                    "risk" if _hijack_path_risk(val) else "warn", "NetSh 助手指向非常规 DLL 路径")
+        # 11) 时间提供程序（非系统 DLL）
+        tp_root = r"SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders"
+        for nm in _hk_subkeys(HKLM, tp_root, 40):
+            dll = _hk_str(HKLM, tp_root + "\\" + nm, "DllName").strip()
+            if not dll:
+                continue
+            full = os.path.expandvars(dll.strip('"'))
+            if _hijack_path_risk(dll) == "risk" or (os.path.isabs(full) and not _is_under_sysroot(full)):
+                add("time_provider", nm, "时间提供程序", dll, r"HKLM\\" + tp_root + "\\" + nm,
+                    "risk" if _hijack_path_risk(dll) else "warn", "时间提供程序加载了系统目录以外的 DLL")
+    except Exception:
+        pass
+    return pts
 
 
 def _task_noise(key: str, info: dict) -> str:
@@ -549,6 +802,11 @@ def _baseline_findings(cur: dict) -> list[dict]:
             out.append(_f("PS005", "high", "HKCU COM 劫持指向可写/解释器路径",
                           f"{key} → {(info or {}).get('raw') or (info or {}).get('exe')}",
                           "用户级 CLSID 覆盖会随宿主进程加载 DLL；确认后删除对应 HKCU\\Software\\Classes\\CLSID 键"))
+    for hk, hv in (cur.get("hijack") or {}).items():
+        htyp = str(hk).split("|", 1)[0]
+        out.append(_f("PS014", "high" if (htyp in _HIJACK_HIGH_TYPES or _cmd_risky(str(hv))) else "medium",
+                      "系统登录/劫持点异常（首次基线发现）", f"{hk} = {str(hv)[:220]}",
+                      "该位置会在登录或进程启动/打印/时间同步时自动加载；正常系统默认为空或默认值，请核对来源"))
     return out
 
 
@@ -652,6 +910,17 @@ def diff_snapshots(prev: dict | None, cur: dict) -> list[dict]:
                 out.append(_f("PS013", _lvl, "系统服务/驱动注册被修改",
                               f"{_k} -> {_img[:300]} (原 {str(_ov.get('image') or '')[:160]})",
                               "服务/驱动注册表项被修改可能是持久化或劫持；请核对来源"))
+    # 10. 深度劫持点（屏保 / AppCertDlls / BootExecute / Winlogon 扩展值 / 登录脚本 / 启动目录重定向 /
+    #     Active Setup / LSA 通知包 / 打印监视器 / NetSh / 时间提供程序）——旧基线没有该键时首轮静默纳入基线
+    if "hijack" in prev:
+        ph, ch = prev.get("hijack") or {}, cur.get("hijack") or {}
+        for _k, _v in ch.items():
+            if ph.get(_k) == _v:
+                continue
+            _typ = str(_k).split("|", 1)[0]
+            _lvl = "high" if (_typ in _HIJACK_HIGH_TYPES or _cmd_risky(str(_v))) else "medium"
+            out.append(_f("PS014", _lvl, "持久化劫持点新增/变化", f"{_k} -> {str(_v)[:240]}",
+                          "屏保 / AppCertDlls / BootExecute / Winlogon 扩展值 / 登录脚本 / 启动目录重定向 / Active Setup / LSA 通知包 / 打印监视器 / NetSh / 时间提供程序位置被写入；请核对是否本人或正规软件所为"))
     pbits, cbits = prev.get("bits") or [], cur.get("bits") or []
     seen_p = {(b.get("name"), b.get("owner")) for b in pbits if isinstance(b, dict)}
     for b in cbits:

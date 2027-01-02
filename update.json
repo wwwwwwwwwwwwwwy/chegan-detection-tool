@@ -117,8 +117,8 @@
     },
     {
       "path": "app/persist.py",
-      "sha256": "c4e03d5b8cb2ff48b1789ae126833a2e9f0973ae52b642070f1a353b706b2789",
-      "size": 34479
+      "sha256": "ceb98204a2474ce93f301b709e795f1c485b8c33cfcb2b0e8bf72abe1e6f33c6",
+      "size": 49398
     },
     {
       "path": "app/quarantine.py",
@@ -187,8 +187,8 @@
     },
     {
       "path": "app/startupmgr.py",
-      "sha256": "09c02454a2f7328633bfc25a9c8a7f27f51764da0921a822fe070d376c7077ee",
-      "size": 51923
+      "sha256": "d3389bb1756380316119e42f023d3e254cc60b8cc5accc5369a929b9171d742c",
+      "size": 52932
     },
     {
       "path": "app/stopdjvu.py",
@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "6eb51740d8ebccc595f57376f05bbf28d597e7ba7b7c08d87a1b4778a3e1d1fd",
+      "sha256": "4d647e73a7ce3e89d5f916433e2ead4eb47c6c912a403942b07198e0feb64677",
       "size": 2413
     },
     {
@@ -277,8 +277,8 @@
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "8cca65900395904f40a414612af19c114e9f3462f554014164cea77988b3bed0",
-      "size": 47407
+      "sha256": "8a558bb1f2139cddadaf864a62d239dde70131c963e0d2d063d7e50e50f86418",
+      "size": 47846
     },
     {
       "path": "app/web/icon-motion.js",
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 性能第二轮：持久化轮询（每 45 秒一次）从 ~2.0 秒降到 ~0.53 秒——计划任务按文件指纹缓存、WMI 订阅与 BITS 合并为一次 PowerShell 调用。\n· 窗口最小化/被遮挡时前端暂停每 2 秒一次的整页轮询，恢复可见立即刷新，托盘常驻更省电。",
-  "published_at": "2027-01-02T06:53:53Z",
+  "notes": "· 检测扩展：新增 11 类登录/劫持持久化点只读检测——屏幕保护程序、AppCertDlls、BootExecute、Winlogon 扩展值（AppSetup/Taskman/Notify/GinaDLL/DebugServerCommand/VMApplet）、UserInitMprLogonScript 登录脚本、启动文件夹重定向（User Shell Folders / Shell Folders）、Active Setup 可疑 StubPath、LSA 通知包、第三方打印监视器、NetSh 助手、时间提供程序；启动项页「其他登录点与劫持点」直接列出并给出原因。\n· 持久化基线新增 PS014：上述位置被新增/改写会进入告警时间线（高风险类型 high、其余 medium）；旧基线首次升级静默纳入，不刷报。",
+  "published_at": "2027-01-02T07:34:44Z",
   "schema": 1,
-  "sig_v2": "nrGD9vqPC2HYH5UmSRQfWzEV7fB9D5jbT5M6io2kIRlJKrI8vds+7Hc00qqVi+3SyE51Ky+EV+OoE4xRLnGsCw==",
-  "tag": "v2027.1.2.1",
-  "version": "2027.1.2.1"
+  "sig_v2": "wL1/K8bv+f99kT7qHphT9J9d6AwrWca3wDsCZqjlDjcxVX0QWH+pEAyg4VmO2iJ56Grvo6gDELs57qYKagUFCQ==",
+  "tag": "v2027.1.2.2",
+  "version": "2027.1.2.2"
 }

@@ -393,7 +393,7 @@
     { key: 'run', plain: '登录启动项与启动文件夹', pro: '登录启动项与启动文件夹（Run / RunOnce / Startup）' },
     { key: 'task', plain: '登录 / 开机计划任务', pro: '登录 / 开机触发的计划任务' },
     { key: 'service', plain: '自动启动服务', pro: '自动启动服务（Start=2）' },
-    { key: 'other', plain: '其他登录点（只读）', pro: '其他登录点（Winlogon / IFEO / WMI / COM，只读）' },
+    { key: 'other', plain: '其他登录点与劫持点（只读）', pro: '其他登录点 / 劫持点（Winlogon / IFEO / WMI / COM / 屏保 / AppCertDlls / 启动目录重定向 / Active Setup 等，只读）' },
   ];
 
   function suGroupOf(it) { return it.kind === 'startup' ? 'run' : it.kind; }
@@ -515,10 +515,10 @@
         note.textContent = (isPlain()
           ? '共 ' + items.length + ' 项' + (SU.showMs ? '' : '（已折叠 ' + hiddenMs + ' 个微软自带服务，勾选「显示微软服务」可展开）') +
             (trustedN ? '，已信任 ' + trustedN + ' 项（不计入风险 / 提醒）' : '') +
-            '。来源：注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / COM 登录点。禁用只改启动开关、不删文件，可随时恢复；系统自带服务、本工具自身任务和只读登录点不提供禁用。自用脚本可在「评估」列点「标为可信」（只记在本机，不改系统设置）。'
+            '。来源：注册表 Run/RunOnce、启动文件夹、登录计划任务、自动启动服务，以及 Winlogon / IFEO / WMI / COM、屏保 / AppCertDlls / BootExecute / Winlogon 扩展值 / 登录脚本 / 启动目录重定向 / Active Setup / LSA 通知包 / 打印监视器 / NetSh / 时间提供程序等登录与劫持点。禁用只改启动开关、不删文件，可随时恢复；系统自带服务、本工具自身任务和只读登录点不提供禁用。自用脚本可在「评估」列点「标为可信」（只记在本机，不改系统设置）。'
           : '共 ' + items.length + ' 项' + (SU.showMs ? '' : '（已折叠 ' + hiddenMs + ' 个 Microsoft 服务，勾选「包含 Microsoft 服务」展开）') +
             (trustedN ? '，已信任 ' + trustedN + ' 项' : '') +
-            '。来源：Run/RunOnce、Startup 目录、登录触发计划任务、StartupType=2 服务与 Winlogon/IFEO/WMI/COM 登录点。禁用仅切换启动状态并记录原始值，不删除文件；系统服务、本工具自身任务与只读登录点受保护；可管理项支持按指纹标记可信。');
+            '。来源：Run/RunOnce、Startup 目录、登录触发计划任务、StartupType=2 服务与 Winlogon/IFEO/WMI/COM、屏保/AppCertDlls/BootExecute/Winlogon 扩展值/登录脚本/启动目录重定向/Active Setup/LSA 通知包/打印监视器/NetSh/时间提供程序等只读劫持点。禁用仅切换启动状态并记录原始值，不删除文件；系统服务、本工具自身任务与只读登录点受保护；可管理项支持按指纹标记可信。');
       }
     }
     if (!list) return;

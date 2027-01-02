@@ -617,6 +617,23 @@ def _collect_other(st: dict, persist_snapshot: dict | None) -> list:
                             "risk_hint": ("risk", "HKCU COM 覆盖指向用户可写目录或脚本解释器，可被用于劫持组件加载")})
     except Exception:
         pass
+    # 深度劫持点（2027-01-02）：屏保 / AppCertDlls / BootExecute / Winlogon 扩展值 / 登录脚本 /
+    # 启动目录重定向 / Active Setup / LSA 通知包 / 打印监视器 / NetSh / 时间提供程序 —— 只读展示
+    try:
+        import persist as _persist
+        for hp in _persist.collect_hijack_points():
+            out.append({
+                "id": _item_id("other", "hijack", hp.get("type"), hp.get("key")),
+                "kind": "other",
+                "name": (str(hp.get("label") or "登录/劫持点") + "：" + str(hp.get("key") or ""))[:90],
+                "command": str(hp.get("value") or "")[:300],
+                "location": str(hp.get("location") or "其他登录点"),
+                "source": "其他登录点", "enabled": True, "manageable": False,
+                "exe": _extract_exe(str(hp.get("value") or "")),
+                "risk_hint": (str(hp.get("risk") or "warn"), str(hp.get("reason") or "")),
+            })
+    except Exception:
+        pass
     return out
 
 

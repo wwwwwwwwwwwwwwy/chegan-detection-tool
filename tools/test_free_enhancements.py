@@ -904,6 +904,47 @@ finally:
 _appjs = open(os.path.join(DEV, "app", "web", "app.js"), encoding="utf-8", errors="replace").read()
 check("frontend pauses poll while document.hidden", "if (document.hidden) {" in _appjs and "Math.max(POLL_MS, 1500)" in _appjs)
 
+# ---------------- v2027.1.2.2 深度检测：11 类登录/劫持持久化点 + PS014 ----------------
+print("== deep hijack detection (v2027.1.2.2) ==")
+check("bootexecute default has no extra", _pst._bootexecute_extra("autocheck autochk *") == "")
+check("bootexecute extra detected", "evil.sys" in _pst._bootexecute_extra("autocheck autochk * C:\\Temp\\evil.sys"))
+_exp_start = os.path.join(os.environ.get("APPDATA") or "", r"Microsoft\Windows\Start Menu\Programs\Startup")
+check("startup redirect evaluates correctly",
+      _pst._startup_redirect_bad(r"%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup", _exp_start) is False
+      and _pst._startup_redirect_bad(r"D:\Temp\Startup", _exp_start) is True
+      and _pst._startup_redirect_bad("", _exp_start) is False)
+check("hijack cmd: sysrundll32 ok, public rundll32/script host risk",
+      _pst._hijack_cmd_suspicious(r"C:\Windows\System32\Rundll32.exe C:\Windows\System32\mscories.dll,Install") is False
+      and _pst._hijack_cmd_suspicious(r"rundll32.exe C:\Users\Public\x.dll,Run") is True
+      and _pst._hijack_cmd_suspicious("powershell -WindowStyle Hidden -enc AAAA") is True)
+_hp = _pst.collect_hijack_points()
+check("collect_hijack_points structure valid",
+      isinstance(_hp, list) and all(set(("type", "key", "label", "value", "location", "risk", "reason")).issubset(x.keys())
+                                     and x["risk"] in ("ok", "warn", "risk") for x in _hp), len(_hp))
+_snap_h = _pst.collect_snapshot(include_wmi=False, include_bits=False)
+check("snapshot carries hijack dict", isinstance(_snap_h.get("hijack"), dict))
+_dh1 = _pst.diff_snapshots({"hijack": {}}, {"hijack": {"appcertdlls|evil": "C:\\Temp\\evil.dll"}})
+check("diff new high-risk hijack -> PS014 high", any(f["rule_id"] == "PS014" and f["level"] == "high" for f in _dh1), [(f["rule_id"], f["level"]) for f in _dh1])
+_dh2 = _pst.diff_snapshots({"hijack": {"print_monitor|X": "a.dll"}}, {"hijack": {"print_monitor|X": "a.dll"}})
+check("diff unchanged hijack -> none", not any(f["rule_id"] == "PS014" for f in _dh2))
+_dh3 = _pst.diff_snapshots({"hijack": {"print_monitor|Old": "a.dll"}}, {"hijack": {"print_monitor|New": "b.dll"}})
+check("diff new warn hijack -> PS014 medium", any(f["rule_id"] == "PS014" and f["level"] == "medium" for f in _dh3), [(f["rule_id"], f["level"]) for f in _dh3])
+check("diff legacy baseline without hijack key silent", not any(f["rule_id"] == "PS014" for f in _pst.diff_snapshots({"run": {}}, {"hijack": {"appcertdlls|x": "y"}})))
+_bf_h = _pst._baseline_findings({"hijack": {"appcertdlls|evil": "C:\\Temp\\evil.dll", "print_monitor|X": "x.dll"}})
+check("baseline findings include hijack PS014", any(f["rule_id"] == "PS014" and f["level"] == "high" for f in _bf_h)
+      and any(f["rule_id"] == "PS014" and f["level"] == "medium" for f in _bf_h), [(f["rule_id"], f["level"]) for f in _bf_h])
+_orig_hp = _pst.collect_hijack_points
+_pst.collect_hijack_points = lambda: [{"type": "screensaver", "key": "SCRNSAVE.EXE", "label": "屏幕保护程序", "value": r"C:\Users\Public\x.scr",
+                                       "location": "HKCU\\Control Panel\\Desktop", "risk": "risk", "reason": "test"}]
+try:
+    _oo = _sm._collect_other({"disabled": {}}, {})
+    _oh = [x for x in _oo if "屏幕保护程序" in (x.get("name") or "")]
+    check("startupmgr lists hijack points as readonly other",
+          len(_oh) == 1 and _oh[0]["kind"] == "other" and _oh[0]["manageable"] is False
+          and _oh[0]["risk_hint"][0] == "risk" and _oh[0]["source"] == "其他登录点", _oh[:1])
+finally:
+    _pst.collect_hijack_points = _orig_hp
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)
