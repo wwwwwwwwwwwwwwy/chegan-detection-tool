@@ -22,6 +22,8 @@
      ransom 挂锁           → 锁梁抬起再“咔”地扣回（460ms，回弹曲线）
      baseline 体检板+对勾  → 对勾重新描出，板子轻鼓（420ms）
      startup 进门箭头      → 箭头向右滑入再回位，门框不动（440ms）
+     harden 盾牌 + 加号    → 盾牌轻鼓一下，加号重新描出（420ms）
+     vmlab  终端屏幕 >_    → 提示符 >_ 重新描出（敲命令），屏幕不抖（420ms）
      gear   六/八角齿轮    → 自身对称阶数旋转回正 Spin(-45°)（420ms）
    ============================================================ */
 (function () {
@@ -206,6 +208,41 @@
           if (a) out.push(a);
         })(paths[k]);
       }
+      return out;
+    },
+
+    /* 安全加固：盾牌轻鼓一下，盾牌里的加号重新描出来（像加了一道防护）。 */
+    harden: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      var out = [];
+      if (paths.length >= 2) {
+        prepDraw(paths[1]);
+        var plus = run(paths[1], [
+          { strokeDashoffset: '1' },
+          { strokeDashoffset: '0' }
+        ], { duration: 400, delay: 40, easing: EASE_OUT, fill: 'backwards' });
+        if (plus) out.push(plus);
+      }
+      var pop = run(icon, popFrames(0.06), { duration: 420, easing: 'linear', fill: 'none' });
+      if (pop) out.push(pop);
+      return out;
+    },
+
+    /* 诱捕沙箱：终端里把提示符 >_ 重新敲出来（描线出现），屏幕不抖。 */
+    vmlab: function (icon) {
+      var paths = icon.querySelectorAll('path');
+      var out = [];
+      if (paths.length >= 3) {
+        var prompt = paths[2];
+        prepDraw(prompt);
+        var typed = run(prompt, [
+          { strokeDashoffset: '1' },
+          { strokeDashoffset: '0' }
+        ], { duration: 420, delay: 50, easing: EASE_OUT, fill: 'backwards' });
+        if (typed) out.push(typed);
+      }
+      var pop = run(icon, popFrames(0.04), { duration: 380, easing: 'linear', fill: 'none' });
+      if (pop) out.push(pop);
       return out;
     },
 

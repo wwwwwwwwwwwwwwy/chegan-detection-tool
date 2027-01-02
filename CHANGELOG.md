@@ -14,6 +14,18 @@
 
 ---
 
+## v2027.1.2.14（2027-01-02，当天第 14 次上传）
+
+### 修复「安全加固」「诱捕沙箱」侧栏图标悬停无动效
+
+- 现象：鼠标移到侧栏「安全加固」（盾牌 + 加号）和「诱捕沙箱」（终端屏幕）两个页签上没有任何动效，其余页签正常。
+- 根因（`app/web/icon-motion.js`）：`MOTIONS` 动作表只有 `baseline / proc / net / art / startup / ransom / alert / rules / gear`；`bind()` 遍历 `.tabs .tab[data-tab]` 时对 `MOTIONS[key]` 不存在的页签直接 `return`，因此 `harden` 与 `vmlab` 从未绑定 `pointerenter`（无头浏览器实测 10 个页签只绑定了 8 个，加设置齿轮 `icon-motion` 共 9 个；`harden` / `vmlab` 的 svg 没有 `icon-motion` 类、无动画）。
+- 修复：为这两个图标补上按其形状语义设计的动效（沿用现有 WAAPI 曲线 / 时长 / 尊重 `prefers-reduced-motion`）：
+  - `harden`（盾牌 + 加号）：盾牌轻鼓一下（scale 1→1.06→1，420ms）+ 盾内加号重新描出（400ms，延迟 40ms）；
+  - `vmlab`（终端屏幕 + 提示符 `>_`）：终端提示符 `>_` 重新描出（像敲命令，420ms，延迟 50ms）+ 屏幕轻鼓（380ms），底边线不动；
+  - 文件头注释同步补充这两条。
+- 测试：`tools/test_free_enhancements.py` 新增「icon-motion 覆盖 index.html 全部 data-tab 页签」检查；`node --check` 语法通过；live 无头 Edge 悬停实测两图标 `getAnimations({subtree:true})` 均产生动画。
+
 ## v2027.1.2.13（2027-01-02，当天第 13 次上传）
 
 ### 结束服务进程被拒时给出明确原因与处理方法

@@ -1347,6 +1347,15 @@ check("kill_allowed names service and gives sc stop / startup page hint",
       "def _pid_service_name" in _kls and "是 Windows 服务「" in _kls and "sc stop {svc}" in _kls
       and "启动与登录项" in _kls and "服务会话 0" in _kls)
 
+# ---------------- v2027.1.2.14 图标悬停动效覆盖全部侧栏页签 ----------------
+print("== icon hover motion coverage ==")
+import re as _re_im
+_im = open(os.path.join(DEV, "app", "web", "icon-motion.js"), encoding="utf-8").read()
+_tabs_im = _re_im.findall(r'class="tab[^"]*"\s+data-tab="([a-z0-9_-]+)"', _h3)
+_missing_im = [t for t in _tabs_im if (t + ": function") not in _im]
+check("icon-motion MOTIONS covers every sidebar tab (incl. harden/vmlab)",
+      len(_tabs_im) >= 10 and not _missing_im and "harden: function" in _im and "vmlab: function" in _im, (_tabs_im, _missing_im))
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

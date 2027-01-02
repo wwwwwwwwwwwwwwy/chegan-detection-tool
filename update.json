@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "aceddddad05c7bdede9c2e7790722e26071e4acba471c5874493e179af067938",
+      "sha256": "bb93295a646b3dcc5dbb55d952bc92bffa72df7e47adf0ae7a80b150135efa2f",
       "size": 2414
     },
     {
@@ -327,8 +327,8 @@
     },
     {
       "path": "app/web/icon-motion.js",
-      "sha256": "dc6475f7833497b8039d9a11483630767744b4f95265b6e8d2ac1c91d7db73e0",
-      "size": 10534
+      "sha256": "24d645b243211d738ed8292a38e2c10712f007c7032df2a7e34f5cff60545782",
+      "size": 12039
     },
     {
       "path": "app/web/index.html",
@@ -383,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "「结束进程」被拒时给出明确原因和处理方法：当目标是 Windows 服务进程（服务会话 0）时，拒绝信息会写明进程名、PID、对应服务名（如 ESurfingSvr），并提示到「启动与登录项」禁用自启，或用管理员命令 sc stop <服务名> / services.msc 停止服务；不再只显示笼统的「不能通过接口结束服务会话或其他会话的进程」。安全闸本身保持不变（服务会话/其他会话/高完整性进程仍不直接结束）。",
-  "published_at": "2027-01-02T13:29:37Z",
+  "notes": "修复「安全加固」（盾牌+加号）和「诱捕沙箱」（终端屏幕）两个侧栏图标鼠标悬停没有动效的问题：icon-motion.js 的 MOTIONS 表里缺少 harden / vmlab 两项，bind() 对没有动作的页签直接跳过。现为 harden 补上「盾牌轻鼓 + 加号重新描出」(420ms)，为 vmlab 补上「终端提示符 >_ 重新描出 + 屏幕轻鼓」(420ms)，沿用现有缓动曲线、时长并尊重系统减少动态效果设置。",
+  "published_at": "2027-01-02T13:49:58Z",
   "schema": 1,
-  "sig_v2": "wVrlAJhVpgH84HSPbnsIbNh7euDrj/c1fb/biEebwPWFH09qq3PvBuJhwzTu+QmXDBeU+ikkGGmIiGawdrNlAg==",
-  "tag": "v2027.1.2.13",
-  "version": "2027.1.2.13"
+  "sig_v2": "vn9c8RZYxM5x0UHhs3MDVY3HBFEDPeBmkWs5L8P3EemSTeXFwnI09+RGVX323tLc0t1qnk5DRKDfaoHKD/qwDQ==",
+  "tag": "v2027.1.2.14",
+  "version": "2027.1.2.14"
 }
