@@ -21,7 +21,7 @@
 - 现象：用户反馈「车干的检测工具」原生窗口画质变低（文字/图标发糊）。
 - 根因：`native_host.ps1` 用 PowerShell 7 的 WinForms + WebView2 创建窗口，但未声明 DPI 感知。本机屏幕 2880×1620、缩放 175%（系统 DPI 168），宿主按 96 DPI 创建 1520×960 窗口，Windows 再把整窗位图拉伸 1.75 倍（实测修复前窗口 `GetDpiForWindow=96`），所以整窗发虚；系统分辨率/缩放与显示驱动本身没有变化。
 - 修复（`native_host.ps1`）：创建任何窗口之前调用 `[System.Windows.Forms.Application]::SetHighDpiMode(PerMonitorV2)`（返回值写入 `$dpiAware`），失败则 P/Invoke `SetProcessDpiAwarenessContext(-4)` 兜底 `SetProcessDPIAware`；按 `GetDpiForSystem()/96` 计算缩放比例并放大窗口初始尺寸与最小尺寸（超工作区时钳制）；`native-host.log` 启动行追加 `dpiAware=… scale=…` 便于核对。
-- 实测（win 桌面 2880×1620 / 175%，源码副本以线上 8787 启动）：修复前窗口 DPI 96、位图拉伸发糊；修复后窗口 DPI **168**、尺寸 2660×1536 物理像素，`native-host.log` 记录 `dpiAware=True scale=1.75`、`init ok`、`navdone ok=True status=200`；截图逐像素对比标题与正文明显变清晰。系统显示参数（2880×1620 / 120Hz / 175%）未改动。
+- 实测（win 桌面 2880×1620 / 175%）：修复前窗口 `GetDpiForWindow=96`、位图拉伸发糊；修复后源码副本与 **live 部署 v2027.1.2.11 后经 launcher.pyw 打开** 均为窗口 DPI **168**、尺寸 2660×1536 物理像素，`native-host.log` 记录 `dpiAware=True scale=1.75`、`init ok`、`navdone ok=True status=200`，界面左上角显示 v2027.1.2.11；截图对比标题与正文明显变清晰。系统显示参数（2880×1620 / 120Hz / 175%）未改动。
 
 ## v2027.1.2.10（2027-01-02，当天第 10 次上传）
 
