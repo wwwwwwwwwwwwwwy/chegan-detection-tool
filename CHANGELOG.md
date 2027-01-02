@@ -31,7 +31,8 @@
   - 写入 Chrome 策略 `HKLM\SOFTWARE\Policies\Google\Chrome`：`HttpsOnlyMode=force_enabled`（REG_SZ）；
   - 支持原值快照（新增 REG_SZ 写入/恢复）与一键恢复；重启浏览器后生效，地址栏可访问 `edge://policy` / `chrome://policy` 核对。
   - 边界：只覆盖 Microsoft Edge 与 Google Chrome；纯 HTTP 的内网管理页/老网站会被严格模式拦截并提示（可手动选择继续）；不影响其它软件自己的连接方式，也不是系统级全局 HTTPS 强制。
-- 关于「安全加固这些东西真的会改？」：**会**，每个开关都直接改真实系统设置（防火墙配置/入站规则、RDP、LLMNR、WPAD、NetBIOS、SMB 客户端/服务端、Defender 网络保护、DNS+DoH、Schannel TLS 1.0/1.1、HVCI、浏览器策略），修改前逐项保存原值到 `%ProgramData%\SilverFoxSentinel\harden_saved.json`，可单项关回或一键恢复。此前 live 已实测 14 项「全开 → 系统状态实际变化 → 一键恢复 → 与原值快照逐项对比 STATE DIFF {}」；本版新开关也做了 live 开/关往返实测（见 LOG.md / 发布说明）。
+- 关于「安全加固这些东西真的会改？」：**会**，每个开关都直接改真实系统设置（防火墙配置/入站规则、RDP、LLMNR、WPAD、NetBIOS、SMB 客户端/服务端、Defender 网络保护、DNS+DoH、Schannel TLS 1.0/1.1、HVCI、浏览器策略），修改前逐项保存原值到 `%ProgramData%\SilverFoxSentinel\harden_saved.json`，可单项关回或一键恢复。此前 live 已实测 14 项「全开 → 系统状态实际变化 → 一键恢复 → 与原值快照逐项对比 STATE DIFF {}」；本版 live 状态：当前有 7 项处于开启（防火墙总开、阻断入站 135/139/445/3389、关闭入站共享/发现、禁用 RDP、SMB 强制签名、Defender 网络保护、HVCI）。新开关 live 往返实测：开启前注册表三项均不存在 → 开启后直接读注册表得到 Edge `HttpsOnlyMode=force_enabled`、`HttpsUpgradesEnabled=1`、Chrome `HttpsOnlyMode=force_enabled`，状态页显示已开启 → 关闭后三项注册表值恢复为不存在、状态回到未开启（每条动作均写入审计日志）。
+- 实测（本机 live，部署 v2027.1.2.12 后）：修复前告警 49 条 = 46 条 WPS「COM 劫持」critical 94（HKCU COM 制品 51 条）+ 3 条 WPS 计划任务 high 78；修复后告警 0 条、COM 制品 0 条、WPS 任务告警 0 条（只剩 1 条原有的 OpenCode 计划任务中危 52，且未进入告警时间线）；本机 HKCU CLSID 71 条中 55 条指向不存在文件（WPS 残留等）被跳过、16 条存在，解析结果全部正确（如 `D:\Temp\wps-install\WPS Office\...\wps.exe`）。live 打开无头浏览器：安全加固页 15 项、含「强制 HTTPS 不降级」、无横向溢出、0 JS 错误。
 
 ## v2027.1.2.11（2027-01-02，当天第 11 次上传）
 
