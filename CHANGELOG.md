@@ -35,7 +35,7 @@
   - **API**：GET `/api/vmlab/status`（环境、phase、nodes 含串口尾部、events、计数、说明）；POST `/api/vmlab/start {analysis}`、`/api/vmlab/stop`。
 - **界面**：新侧栏页「诱捕沙箱」（`index.html` / `app.js` i18n / `guardpages.js` / `guardpages.css`）：环境卡（VirtualBox 版本、Alpine ISO、intnet、是否就绪）、拓扑图（诱饵机 → 内部网络 sflab → 1–3 台分析机，运行状态）、分析机数量下拉（1/2/3）、启动/停止按钮（启动前确认说明无害测试与隔离）、阶段标签、事件流（时间/等级/类型/节点/摘要）、各 VM 串口日志折叠尾部、边界说明；页签活跃时每 ~2s 轮询状态。
 - 边界（如实）：当前客机是 Alpine 内存 Linux，默认只有无害测试脚本；不支持 Windows PE 真实木马（需要 Windows 镜像与 Windows 探针/Guest Additions）；探针是用户态轮询（0.25–0.3s，可能漏掉超短命进程/非 /tmp/drop 路径的行为）；反虚拟机样本可逃逸；VirtualBox 在 VBS/HVCI 主机上走 NEM 模式（已实测可用，性能低于原生 VT-x）；首次启动 1 诱饵 + 2 分析约 39–42 秒。
-- 验证：`test_free_enhancements.py` 新增 12 项（事件解析、头部行忽略、分级、拓扑 1–3、脚本仅访问 10.7.0.1、探针字段、环境就绪、状态结构、server/UI 集成）→ ALL PASS；真实 VirtualBox 实跑（1 诱饵 + 2 分析）：39s 进入 running，51s done，17 个事件（file 6 / proc 2 / net 1 / bait_hit 4 / 探针+心跳），两路 checkin 均捕获；停止后全部 VM 断电。
+- 验证：`test_free_enhancements.py` 新增 12 项（事件解析、头部行忽略、分级、拓扑 1–3、脚本仅访问 10.7.0.1、探针字段、环境就绪、状态结构、server/UI 集成）→ ALL PASS；live 实跑（1 诱饵 + 2 分析）：39.1s 进入 running，51.2s done，19 个事件（file 6 / proc 4 / net 1 / bait_hit 4 / 探针+心跳），两路 checkin 均捕获，告警 +14（VM001–VM005，tag 虚拟机诱捕）；停止后全部 VM 断电。live 无头浏览器（1 诱饵 + 1 分析）：环境卡（VirtualBox 7.2.24 / Alpine ISO / intnet sflab）/ 拓扑 / 事件流 / 串口日志折叠 / 启动确认 / 停止确认 / 1440·1024·900 无横向溢出 / 0 JS 错误，19/20 通过（唯一失败项是测试脚本对「空闲时显示尚未启动占位」的假设——上一轮运行后页面按设计展示已停止的拓扑节点）。
 
 ## v2027.1.4.4（2027-01-02）
 
