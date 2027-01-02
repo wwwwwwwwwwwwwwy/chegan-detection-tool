@@ -132,8 +132,8 @@
     },
     {
       "path": "app/netguard.py",
-      "sha256": "464ed280ad8252de63905f6be80cfa2b91b9cbbbf082504a2e646eedaa0f9bc7",
-      "size": 41106
+      "sha256": "c88add4e6578ed7b0a3bf496462226767d3c28f1dc2a3288f1dd834b41ded86d",
+      "size": 41599
     },
     {
       "path": "app/netintel.py",
@@ -217,8 +217,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "fdafdac4e4e90f59d8e40ddd6373a2d5a1a5a58151fb4424aee19817218b5af1",
-      "size": 279290
+      "sha256": "5f2dc8f73437adb76760813672fad7390cd61123efa04b916697658e4b9370e5",
+      "size": 280003
     },
     {
       "path": "app/settings.py",
@@ -262,13 +262,13 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "22d41b23b31169fa930fb5c46e36c7ea21e8a010635e47ff4829dafe6a7bd401",
-      "size": 2413
+      "sha256": "e2912575053cdc26f37c2172af4d0c7e978f4a79bbf4e86be9e181592efd5e0c",
+      "size": 2414
     },
     {
       "path": "app/vmlab.py",
-      "sha256": "8e0f51f140224e2518ed1941c811672035c5c0427506545a227c027aa11bf71d",
-      "size": 32582
+      "sha256": "d8a203dbf0450b02bb58cb441ed5aaa0399bf174e304a32c5e66bef49bfb2a4b",
+      "size": 33464
     },
     {
       "path": "app/watch.py",
@@ -322,8 +322,8 @@
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "54d9e8b0e161abb78c4ef3dc940344ce04966dec22e1e4afb18525a56191d771",
-      "size": 74282
+      "sha256": "d633a2db5c63afc5ea638877ddbe1b2bbebedebd667ceab29537c9992f974c9c",
+      "size": 74942
     },
     {
       "path": "app/web/icon-motion.js",
@@ -332,8 +332,8 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "dc43079f379d700b7e4f744b6bc2830f7df8e629716636bf0eae45364503dec8",
-      "size": 40440
+      "sha256": "e50128d7254f05e5638cd758fc190bc8faa465b0ebb838e4f75be6209a3855d3",
+      "size": 40558
     },
     {
       "path": "app/web/style.css",
@@ -383,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "新增「诱捕沙箱」：VirtualBox 多层虚拟机隔离诱捕分析（1 台诱饵机 + 1–3 台分析机，全部只连 VirtualBox 内部网络 sflab，不与真实网络连通）。诱饵机模拟暴露弱口令的内网文件服务器（80/8080/8081），分析机自动从诱饵机下载无害测试载荷到 /tmp/drop 并释放进程、回连诱捕机；分析机内 shell 探针把落地文件 / 新进程 / 外联 / 回连事件经串口回报主机，写入告警时间线（tag 虚拟机诱捕）。页面可看环境检测、拓扑、阶段、事件流与各 VM 串口尾部；可一键启动/停止并退出全部虚拟机。说明：本版客机为 Alpine 内存 Linux，默认仅无害测试脚本；真实 Windows 木马需另备 Windows 镜像与探针。",
-  "published_at": "2027-01-02T11:55:25Z",
+  "notes": "版本号规则改为：当天日期 + 当天上传次数（本版 2027-01-02 第 10 次上传 → v2027.1.2.10）。常驻后台降低占用：界面 30 秒无请求时进程扫描自动从 2 秒降到 4 秒（界面一打开立即恢复，200ms 快速观察仍保留）；换网监测的 WiFi netsh 查询改为换网或每 30 秒一次；诱捕沙箱 VM 每台改为 384MB / 1 vCPU，新增「完成后自动关闭虚拟机」（默认勾选，完成后约 12 秒自动断电，可取消）。",
+  "published_at": "2027-01-02T12:12:04Z",
   "schema": 1,
-  "sig_v2": "AITRQzYNYn/cim1zk/joozFcsfayiLPWXL8Jbq4nxlf4Fx4y/doA3Jej/oX/1drfBh/LKTiWX7lsi4FilzDeAQ==",
-  "tag": "v2027.1.5.1",
-  "version": "2027.1.5.1"
+  "sig_v2": "IOwGivoxgNv6jpAErK+UEFEsDt/4q/hfoH4BTM8UuhGKvmugbVSlr62Hc0pUoZEiU7gRT83FUkB/spnCl90wCQ==",
+  "tag": "v2027.1.2.10",
+  "version": "2027.1.2.10"
 }

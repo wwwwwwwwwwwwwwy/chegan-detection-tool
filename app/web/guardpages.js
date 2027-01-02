@@ -966,7 +966,8 @@
     }
     if (ph) {
       const p = d.phase || 'idle';
-      ph.innerHTML = `<span class="tag ${p === 'error' ? 'bad' : p === 'done' ? 'ok' : p === 'idle' ? 'dim' : 'warn'}">${esc(VL_PHASE[p] || p)}</span>` +
+      const ptext = (p === 'done' && d.auto_stopped) ? '本轮已完成 · 虚拟机已自动关闭' : (VL_PHASE[p] || p);
+      ph.innerHTML = `<span class="tag ${p === 'error' ? 'bad' : p === 'done' ? 'ok' : p === 'idle' ? 'dim' : 'warn'}">${esc(ptext)}</span>` +
         (d.error ? ` <span class="vl-issue-inline">${esc(d.error)}</span>` : '') +
         (d.run_id ? ` <span class="wsub">run ${esc(d.run_id)}</span>` : '');
     }
@@ -1007,24 +1008,27 @@
       else logs.innerHTML = nodes.map((n) => `<details class="vl-log"><summary><b>${esc(n.label)}</b> <span class="mono">${esc(n.name)}</span> <span class="wsub">${esc(n.state || '')}</span></summary><pre>${esc((n.tail || '').slice(-1400) || '（暂无输出）')}</pre></details>`).join('');
     }
     if (note) note.innerHTML = `<div class="hd-virtnote">${(d.notes || []).map((x) => '· ' + esc(x)).join('<br>')}<br>· ${esc(TX('边界：探针只轮询进程/文件/连接，不做内核钩子；默认仅跑无害测试脚本（Alpine 内存机、无真实恶意代码）。真实 Windows 木马需要另行准备 Windows 镜像与兼容探针；反虚拟机样本可能逃逸。', '边界：用户态轮询探针；默认无害测试脚本；Windows 真实样本需 Windows 镜像，反虚拟机样本可能逃逸。'))}</div>`;
-    const btnStart = q('#vlStart'), btnStop = q('#vlStop'), sel = q('#vlCount');
+    const btnStart = q('#vlStart'), btnStop = q('#vlStop'), sel = q('#vlCount'), chkAuto = q('#vlAutoStop');
     const busy = ['starting', 'running', 'stopping'].includes(d.phase);
+    const anyOnline = (d.nodes || []).some((n) => n.state === 'online');
     if (btnStart) btnStart.disabled = !e.ready || busy;
-    if (btnStop) btnStop.disabled = !['starting', 'running', 'done', 'error'].includes(d.phase);
+    if (btnStop) btnStop.disabled = !['starting', 'running', 'done', 'error'].includes(d.phase) || (d.auto_stopped && !anyOnline);
     if (sel) { sel.disabled = busy; if (document.activeElement !== sel) sel.value = String(d.analysis_count || 2); }
+    if (chkAuto && !busy && document.activeElement !== chkAuto) chkAuto.checked = d.auto_stop !== false;
   }
 
   async function vlAction(kind) {
     if (kind === 'start') {
       const n = Number((q('#vlCount') || {}).value || 2);
+      const autoStop = !!((q('#vlAutoStop') || {}).checked);
       const okb = await confirmBox({
         title: TX('启动多层虚拟机诱捕链路？', '启动虚拟机诱捕链路？'),
-        body: `<p>${esc(TX('将在 VirtualBox 中启动 1 台诱饵虚拟机 + ', '将启动 1 台诱饵 VM + '))}${n}${esc(TX(' 台分析虚拟机（各自 512MB 内存），全部只连接 VirtualBox 内部网络 sflab，不与真实局域网/外网连通。', ' 台分析 VM（各 512MB），仅连 intnet sflab。'))}</p><p class="wsub">${esc(TX('默认运行无害测试脚本：分析机从诱饵机下载脚本 → 写入 /tmp/drop 并启动一个 sleep 进程 → 回连诱饵机；探针把事件回报主机并进入告警时间线。', '默认无害测试脚本；事件回传并写入告警时间线。'))}</p><p class="wsub">${esc(TX('启动约需 30–60 秒；期间会占用 CPU。启动后请等本轮完成，再点停止。', '启动约 30–60 秒，期间占用 CPU。'))}</p>`,
+        body: `<p>${esc(TX('将在 VirtualBox 中启动 1 台诱饵虚拟机 + ', '将启动 1 台诱饵 VM + '))}${n}${esc(TX(' 台分析虚拟机（各自 384MB 内存 / 1 vCPU），全部只连接 VirtualBox 内部网络 sflab，不与真实局域网/外网连通。', ' 台分析 VM（各 384MB / 1 vCPU），仅连 intnet sflab。'))}</p><p class="wsub">${esc(TX('默认运行无害测试脚本：分析机从诱饵机下载脚本 → 写入 /tmp/drop 并启动一个 sleep 进程 → 回连诱饵机；探针把事件回报主机并进入告警时间线。', '默认无害测试脚本；事件回传并写入告警时间线。'))}</p><p class="wsub">${esc(TX('启动约需 30–60 秒；期间会占用 CPU。', '启动约 30–60 秒。'))}${esc(autoStop ? TX('本轮完成后约 12 秒自动关闭虚拟机，避免后台占用；日志与事件保留。', '完成后约 12 秒自动关机。') : TX('已取消自动关闭，完成后虚拟机保持运行，记得点停止。', '完成后需手动停止。'))}</p>`,
         okText: TX('启动', '启动'), danger: false,
       });
       if (!okb) return;
       try {
-        const r = await api('/api/vmlab/start', { analysis: n });
+        const r = await api('/api/vmlab/start', { analysis: n, auto_stop: autoStop });
         toast((r && r.msg) || (r && r.ok ? TX('已开始', '已开始') : TX('启动失败', '启动失败')), r && r.ok ? 'ok' : 'err');
       } catch (e) { toast(TX('启动请求失败', '启动请求失败'), 'err'); }
     } else {

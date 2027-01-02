@@ -429,6 +429,8 @@ class Monitor:
         self.sysaudit_result = None
         self._aux_seen: dict[str, float] = {}
         self._aux_started_at = time.time()
+        # 无人看界面时降低进程扫描频率（默认 2s → 最多 4s 一轮），减少常驻 CPU 占用
+        self._last_state_req = 0.0
         # ---- 2027-01-02：置顶告警弹窗调度 + 公共网络安全防护（只做本机防御，不攻击网络）----
         try:
             self.popups = alertpopup.PopupManager(
@@ -1372,7 +1374,15 @@ class Monitor:
                         self.netmon.start_session(7200.0, auto=True)
             except Exception:
                 traceback.print_exc()
-            time.sleep(max(0.2, self.proc_interval - (time.time() - t0)))
+            # 无人查看界面（超过 30 秒没有 /api/state 请求）时降频：间隔至少拉到 4 秒，常驻 CPU 约减半；
+            # fast_watcher 仍按 200ms 观察可疑短命进程，界面一打开（state 请求）立刻恢复正常频率。
+            _iv = self.proc_interval
+            try:
+                if time.time() - getattr(self, "_last_state_req", 0.0) > 30.0:
+                    _iv = max(_iv, 4.0)
+            except Exception:
+                pass
+            time.sleep(max(0.2, _iv - (time.time() - t0)))
 
     # ------------------------------------------------------------ 增强检测（内核事件 / 内存扫描）
     def _maybe_start_etw(self, force: bool = False):
@@ -3175,6 +3185,7 @@ class Monitor:
         return out
 
     def state(self, slim: bool = False) -> dict:
+        self._last_state_req = time.time()
         # 先取网络快照再进 self.lock —— 锁序要求，不能反过来（见 __init__ 的约定）。
         net = self.netmon.snapshot() if self.netmon is not None else None
         if net is not None:
@@ -4110,7 +4121,7 @@ class Handler(BaseHTTPRequestHandler):
                     n = int(body.get("analysis") or 1)
                 except Exception:
                     n = 1
-                self._json(m.vmlab.start_lab(n))
+                self._json(m.vmlab.start_lab(n, auto_stop=bool(body.get("auto_stop", True))))
         elif p == "/api/vmlab/stop":
             if m.vmlab is None:
                 self._json({"ok": False, "msg": "虚拟机诱捕模块未初始化"})

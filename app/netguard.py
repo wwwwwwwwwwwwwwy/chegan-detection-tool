@@ -433,8 +433,11 @@ def collect_current(include_cache: bool = True) -> dict:
     return cur
 
 
+_WIFI_SIG_CACHE = {"ts": 0.0, "val": "", "reg": ""}
+
+
 def _reg_net_signature() -> str:
-    """轻量签名（注册表读活动网卡 IP/网关/DNS + netsh WiFi 名称），用于每 6 秒判断是否换了网络。"""
+    """轻量签名（注册表读活动网卡 IP/网关/DNS + WiFi 名称；netsh 只在换网或每 30 秒调用一次，避免频繁起进程）。"""
     parts = []
     try:
         import winreg
@@ -472,8 +475,18 @@ def _reg_net_signature() -> str:
                     continue
     except Exception:
         pass
-    w = _wifi_info()
-    parts.append("wifi:" + str(w.get("ssid") or "") + "|" + str(w.get("bssid") or ""))
+    reg_sig = ";".join(sorted(parts))
+    now = time.time()
+    try:
+        if (reg_sig != _WIFI_SIG_CACHE["reg"]) or (now - float(_WIFI_SIG_CACHE["ts"]) > 30.0) or not _WIFI_SIG_CACHE["val"]:
+            w = _wifi_info()
+            _WIFI_SIG_CACHE["val"] = "wifi:" + str(w.get("ssid") or "") + "|" + str(w.get("bssid") or "")
+            _WIFI_SIG_CACHE["ts"] = now
+            _WIFI_SIG_CACHE["reg"] = reg_sig
+    except Exception:
+        pass
+    if _WIFI_SIG_CACHE["val"]:
+        parts.append(_WIFI_SIG_CACHE["val"])
     return ";".join(sorted(parts))
 
 

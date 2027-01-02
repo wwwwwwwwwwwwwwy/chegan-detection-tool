@@ -1247,6 +1247,18 @@ _h3 = open(os.path.join(DEV, "app", "web", "index.html"), encoding="utf-8", erro
 check("UI has decoy lab pane with controls + events + logs", all(k in _h3 for k in ('id="pane-vmlab"', 'data-tab="vmlab"', 'id="vlStart"', 'id="vlStop"', 'id="vlEvents"', 'id="vlLogs"'))
       and "vlRender" in _gjs3 and "/api/vmlab/start" in _gjs3 and "analysis" in _gjs3)
 
+# ---------------- v2027.1.2.10 常驻后台低占用：空闲降频 + WiFi 签名缓存 + 诱捕 VM 轻量/自动关闭 ----------------
+print("== residency/perf tweaks (idle scan backoff, wifi cache, light VMs + auto-stop) ==")
+check("server slows process scan when UI idle (>=30s no state -> max(interval,4s))",
+      "_last_state_req" in _svs and "time.time() - getattr(self, \"_last_state_req\", 0.0) > 30.0" in _svs and "_iv = max(_iv, 4.0)" in _svs)
+_ngsrc2 = open(os.path.join(DEV, "app", "netguard.py"), encoding="utf-8", errors="replace").read()
+check("netguard caches netsh wifi signature (refresh on change or 30s)", "_WIFI_SIG_CACHE" in _ngsrc2 and "> 30.0" in _ngsrc2 and "_wifi_info()" in _ngsrc2)
+check("vmlab VMs lighter: 384MB / 1 vCPU, auto-stop default", '"384"' in _vlsrc and '"--cpus", "1"' in _vlsrc and "auto_stop" in _vlsrc
+      and "self.auto_stop = True" in _vlsrc and "self.auto_stopped" in _vlsrc)
+_st_vl = _lab.status()
+check("vmlab status exposes auto_stop/auto_stopped defaults", _st_vl.get("auto_stop") is True and _st_vl.get("auto_stopped") is False)
+check("UI offers auto-close checkbox and auto-closed phase text", 'id="vlAutoStop"' in _h3 and "虚拟机已自动关闭" in _gjs3 and "auto_stop" in _gjs3)
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

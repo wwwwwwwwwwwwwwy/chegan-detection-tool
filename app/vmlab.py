@@ -320,6 +320,8 @@ class VMLab:
         self.started_at = 0.0
         self.finished_at = 0.0
         self.analysis_count = 1
+        self.auto_stop = True
+        self.auto_stopped = False
         self._runner = None
         self._monitor_stop = False
         self._monitor_thread = None
@@ -456,7 +458,7 @@ class VMLab:
             if 'VMState="running"' in out or 'VMState="paused"' in out:
                 self._vbm("controlvm", name, "poweroff", timeout=15)
                 time.sleep(0.8)
-        args = ["modifyvm", name, "--memory", "512", "--cpus", "2", "--acpi", "on", "--ioapic", "on",
+        args = ["modifyvm", name, "--memory", "384", "--cpus", "1", "--acpi", "on", "--ioapic", "on",
                 "--rtc-use-utc", "on", "--paravirt-provider", "default",
                 "--nic1", "intnet", "--intnet1", INTNET, "--nictype1", "virtio", "--cableconnected1", "on",
                 "--macaddress1", node["mac"], "--audio-enabled", "off", "--usb", "off", "--vram", "16",
@@ -574,11 +576,13 @@ class VMLab:
             for k, v in kw.items():
                 setattr(self, k, v)
 
-    def start_lab(self, analysis: int = 1) -> dict:
+    def start_lab(self, analysis: int = 1, auto_stop: bool = True) -> dict:
         with self._lock:
             if self.phase in ("starting", "running", "stopping"):
                 return {"ok": False, "msg": "诱捕链路已经在运行或正在切换（当前：%s）" % self.phase}
             self.analysis_count = max(1, min(MAX_ANALYSIS, int(analysis or 1)))
+            self.auto_stop = bool(auto_stop)
+            self.auto_stopped = False
             self.phase = "starting"
             self.error = ""
             self.events = []
@@ -659,6 +663,18 @@ class VMLab:
             time.sleep(9.0)
             self._set(phase="done", finished_at=time.time())
             _log("lab run finished %s events=%d" % (self.run_id, len(self.events)))
+            # 6) 完成后默认自动关闭虚拟机，避免 3 台 VM 长期空闲占用 CPU/内存（日志与事件保留）
+            if self.auto_stop:
+                for _ in range(12):
+                    time.sleep(1.0)
+                    if self.phase != "done":
+                        return
+                self._poweroff_vms()
+                with self._lock:
+                    for nn in self.nodes:
+                        nn["state"] = "stopped"
+                    self.auto_stopped = True
+                _log("auto stopped VMs after done")
         except Exception as e:
             tb = traceback.format_exc()
             _log("lab error: %s\n%s" % (e, tb))
@@ -721,7 +737,8 @@ class VMLab:
             return {
                 "ok": True, "env": env, "phase": self.phase, "run_id": self.run_id, "error": self.error,
                 "started_at": self.started_at, "finished_at": self.finished_at,
-                "analysis_count": self.analysis_count, "nodes": nodes,
+                "analysis_count": self.analysis_count, "auto_stop": self.auto_stop,
+                "auto_stopped": self.auto_stopped, "nodes": nodes,
                 "events": list(self.events[:120]),
                 "event_counts": {"file": sum(1 for e in self.events if e.get("type") == "file"),
                                  "proc": sum(1 for e in self.events if e.get("type") == "proc"),
@@ -729,7 +746,7 @@ class VMLab:
                                  "bait_hit": sum(1 for e in self.events if e.get("type") == "bait_hit")},
                 "notes": [
                     "虚拟机只连 VirtualBox 内部网络 intnet（%s），与真实局域网/外网隔离" % INTNET,
-                    "默认运行无害测试脚本（写入 /tmp/drop、启动 busybox sleep、回连诱捕机），不攻击任何真实网络",
+                    "默认运行无害测试脚本（写入 /tmp/drop、启动 sleep 进程、回连诱捕机），不攻击任何真实网络；每台 VM 384MB / 1 vCPU，完成后默认约 12 秒自动关闭",
                     "Alpine 为内存系统（无磁盘），停止后运行状态即清除；虚拟机定义保留在 D:\\SilverFoxVMLab\\vms",
                 ],
             }
