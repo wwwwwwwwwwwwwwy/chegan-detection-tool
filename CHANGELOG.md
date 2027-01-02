@@ -15,6 +15,16 @@
 
 ---
 
+## v2027.1.4.3（2027-01-02）
+
+### 安全加固：TLS 1.0/1.1 恢复原值修复 + DoH 关闭后 DNS 解析测试重试
+
+- v2027.1.4.2 live 实测发现 2 个残留问题：
+  1. `tls_legacy_off` 的 `_tls_snaps()` 记录原值时缺少 `root: HKLM`，`restore_all` / 关闭开关时 `_reg_apply_snap` 默认按 HKCU 还原 → 删除操作对不存在的 HKCU 路径返回成功，HKLM 下的 TLS 1.0/1.1 禁用值没有被清掉，恢复后开关仍显示已开启。修复：每条 TLS 原值记录补 `root: HKLM`；受影响的 live 注册表值已手动清理并核对（TLS 1.0/1.1 Client/Server 的 Enabled / DisabledByDefault 均删除）。
+  2. `_ps_doh_restore` 恢复原 DNS 后只测一次解析，清空 DNS 缓存瞬间偶发失败（界面会误报「恢复后解析失败」）。修复：关闭 DoH / 恢复原 DNS 后最多重试 4 次（每次间隔 600ms）再判定，与开启时的测试逻辑一致。
+- 其余 live 实测已通过：v1.4.2 状态采集 8.2s、单开关 12–14s、全部开启 8 项 31.3s、恢复 9 项 20.3s；独立核对 firewall AllowInboundRules False→NotConfigured、扫描端口规则 1→0、Defender 网络保护 1→0、SMB 来宾 False→True、LLMNR 0→absent、WPAD 1→absent、NetBIOS 全 2→原值、DoH 阿里模板 2→0、DNS 223.5.5.5/223.6.6.6→原网关 192.168.1.1、解析成功。
+- 验证：`test_free_enhancements.py` ALL PASS；部署后再次跑 live 加固端到端（全部开启 → 恢复 → 与基线逐项一致、TLS 恢复、DNS 解析成功）与开关页/一键举报无头浏览器实测。
+
 ## v2027.1.4.2（2027-01-02）
 
 ### 安全加固开关：管理员状态采集超时修复 + 批量操作提速（v2027.1.4.1 实测问题）

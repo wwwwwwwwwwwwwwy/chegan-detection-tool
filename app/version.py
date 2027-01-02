@@ -26,8 +26,8 @@
 """
 from __future__ import annotations
 
-VERSION = "2027.1.4.2"
-BUILD = "2027-01-02 19:10"
+VERSION = "2027.1.4.3"
+BUILD = "2027-01-02 19:18"
 CHANNEL = "stable"
 
 

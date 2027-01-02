@@ -82,8 +82,8 @@
     },
     {
       "path": "app/harden.py",
-      "sha256": "eedeb98d6ff8e59925496e27e983da9876e936c5be34a53ec4a20d43ec23c314",
-      "size": 52526
+      "sha256": "18fc9f357be4036a630ba2eedaa2883e40398d6397bade5caa7f3fe90e841e86",
+      "size": 52689
     },
     {
       "path": "app/heal_system.py",
@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "81665b3dd42efebc0f21757384c1e2637ac5a18517317c0212a172efb9d85011",
+      "sha256": "73f42140000e3d4d1bd6c34f8a3d34399e75eebaabc758e91bee3de104a747c7",
       "size": 2413
     },
     {
@@ -378,10 +378,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修复安全加固页：管理员下状态采集因连续 5 次 DISM 查询超时，导致开关显示不可用、单次切换约 50 秒、全部开启要十几分钟；现改为单次 Win32_OptionalFeature 查询并缓存 10 分钟，单次开关约 10 秒、全部开启约 30 秒。批量开启全程串行持锁，不再与恢复操作交错。补全「关闭入站文件共享与网络发现」的规则组匹配（文件共享/限制性共享/网络发现/Wi-Fi Direct 打印扫描），无历史原值记录时按规则组整体开关。",
-  "published_at": "2027-01-02T11:11:12Z",
+  "notes": "修复安全加固：TLS 1.0/1.1 开关的原值记录缺少 HKLM 根键，导致关闭/恢复原始设置时删除操作落到了 HKCU，HKLM 下的禁用值没被清掉（开关恢复后仍显示已开启）；现已修复并用管理员权限清理残留注册表值。关闭加密 DNS 恢复原 DNS 后，解析测试改为最多重试 4 次（每次间隔 600ms），避免清空缓存瞬间偶发误报。",
+  "published_at": "2027-01-02T11:18:42Z",
   "schema": 1,
-  "sig_v2": "XlZoUELBLYsg81x6w0UUOe2b8X6/3df53sK9xvT8+JNRSlnsLFyOdB23IKoN3/qwyeIrgqSeV6EY2slHA5wGCw==",
-  "tag": "v2027.1.4.2",
-  "version": "2027.1.4.2"
+  "sig_v2": "vcCST1AkDF4eT3hZHuQnNgIJVq4YlCjKsoafuhOt3avXOrXMl0KhUKzCBWz+b1/wHVOpMKBJ20LuQIemuE0DBg==",
+  "tag": "v2027.1.4.3",
+  "version": "2027.1.4.3"
 }

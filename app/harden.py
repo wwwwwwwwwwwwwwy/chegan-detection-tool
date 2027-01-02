@@ -110,7 +110,7 @@ def _tls_snaps() -> list[dict]:
         for side in ("Client", "Server"):
             p = SCHANNEL + "\\" + proto + "\\" + side
             for name in ("Enabled", "DisabledByDefault"):
-                out.append({"path": p, "name": name, "snap": _r_val(HKLM, p, name)})
+                out.append({"root": "HKLM", "path": p, "name": name, "snap": _r_val(HKLM, p, name)})
     return out
 
 
@@ -684,10 +684,14 @@ foreach ($p in @($plan.remove_doh)) {
   if ($p) { try { & netsh.exe dns delete encryption server=$p protocol=doh 2>&1 | Out-Null } catch {} }
 }
 Clear-DnsClientCache -ErrorAction SilentlyContinue
-try {
-  $a = @(Resolve-DnsName -Name www.baidu.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | Select-Object -First 1 -ExpandProperty IPAddress)
-  if ($a.Count -gt 0) { $res.test = [string]$a[0] }
-} catch {}
+Start-Sleep -Milliseconds 600
+for ($k = 0; $k -lt 4 -and -not $res.test; $k++) {
+  try {
+    $a = @(Resolve-DnsName -Name www.baidu.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress } | Select-Object -First 1 -ExpandProperty IPAddress)
+    if ($a.Count -gt 0) { $res.test = [string]$a[0] }
+  } catch {}
+  if (-not $res.test) { Start-Sleep -Milliseconds 600 }
+}
 $res.ok = ($res.restored.Count -gt 0)
 Write-Output ('##RES ' + (ConvertTo-Json -InputObject $res -Compress -Depth 6))
 """, extra_env={"SF_HARDEN_PLAN": _b64(plan)}, timeout=60)
