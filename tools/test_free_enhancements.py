@@ -867,6 +867,43 @@ finally:
     _sm._CACHE["ts"] = 0.0
     _sm._CACHE["data"] = None
 
+# ---------------- v2027.1.2.1 性能：持久化快照（任务缓存 + WMI/BITS 合并）+ 隐藏窗口暂停轮询 ----------------
+print("== perf: persist snapshot caches + hidden-tab polling (v2027.1.2.1) ==")
+import persist as _pst
+_w, _b = _pst._collect_wmi_and_bits()
+check("persist wmi+bits combined shape",
+      isinstance(_w, dict) and set(_w.keys()) == {"filters", "cmdline", "script", "bindings"} and isinstance(_b, list),
+      (sorted(_w.keys()) if isinstance(_w, dict) else type(_w).__name__, type(_b).__name__))
+_t0 = time.time()
+_tk = _pst._collect_tasks()
+_dt = (time.time() - _t0) * 1000
+_psf = _pst._tasks_cache_file()
+check("persist tasks cache written + fast hit", os.path.isfile(_psf) and _dt < 50 and isinstance(_tk, dict) and len(_tk) > 0,
+      (round(_dt), len(_tk or {}), _psf))
+_orig_live = _pst._collect_tasks_live
+try:
+    _pst._collect_tasks_live = lambda: (_ for _ in ()).throw(AssertionError("live called on cache hit"))
+    _tk2 = _pst._collect_tasks()
+    check("persist tasks cache hit skips powershell", _tk2 == _tk)
+finally:
+    _pst._collect_tasks_live = _orig_live
+_t0 = time.time()
+_snap = _pst.collect_snapshot()
+_dt = (time.time() - _t0) * 1000
+check("persist full snapshot warm is fast", _snap.get("wmi") is not None and isinstance(_snap.get("bits"), list)
+      and isinstance(_snap.get("tasks"), dict) and _dt < 1200, round(_dt))
+_orig_fp = _pst._tasks_fp
+_orig_live = _pst._collect_tasks_live
+try:
+    _pst._tasks_fp = lambda: "changed-xyz"
+    _pst._collect_tasks_live = lambda: {"\\T1": {"name": "T1", "path": "\\", "state": "Ready", "action": "cmd.exe /c echo hi"}}
+    check("persist tasks fingerprint change re-queries", "\\T1" in _pst._collect_tasks())
+finally:
+    _pst._tasks_fp = _orig_fp
+    _pst._collect_tasks_live = _orig_live
+_appjs = open(os.path.join(DEV, "app", "web", "app.js"), encoding="utf-8", errors="replace").read()
+check("frontend pauses poll while document.hidden", "if (document.hidden) {" in _appjs and "Math.max(POLL_MS, 1500)" in _appjs)
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

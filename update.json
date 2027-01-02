@@ -117,8 +117,8 @@
     },
     {
       "path": "app/persist.py",
-      "sha256": "3976ba7adbf5dc46ed2870c1cc1e278776fc7240d3e2bffb94ce101522631353",
-      "size": 30437
+      "sha256": "c4e03d5b8cb2ff48b1789ae126833a2e9f0973ae52b642070f1a353b706b2789",
+      "size": 34479
     },
     {
       "path": "app/quarantine.py",
@@ -222,7 +222,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "9e11265af11c2ee2fb997cac2a2c517bbe2e626b0b2b2eb0ebf14f23032d2b0b",
+      "sha256": "6eb51740d8ebccc595f57376f05bbf28d597e7ba7b7c08d87a1b4778a3e1d1fd",
       "size": 2413
     },
     {
@@ -232,8 +232,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "5c318592b63c07cffa1c423c6a0c5e52c2a234335e19e02224da29816f06f5f0",
-      "size": 138427
+      "sha256": "c9c4d90f9e6e752ed0740351cc2cd79d64216e3817c319196676e077d3db91dc",
+      "size": 138768
     },
     {
       "path": "app/web/apple-ui.css",
@@ -338,10 +338,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 性能：Defender 守护状态查询改为直接读取 CIM 类（MSFT_MpComputerStatus / MSFT_MpPreference），每 20 秒一次的查询从 2.0–2.2 秒降到 0.5–0.6 秒，常驻 CPU 明显下降。\n· 性能：启动项签名结果与计划任务目录结果持久缓存——文件/任务没变就不再重复起 PowerShell；冷启动预热后，手动刷新启动项列表从 3.6–3.9 秒降到 0.02–0.05 秒，重启后首次重扫约 49 毫秒。",
-  "published_at": "2027-01-01T12:55:12Z",
+  "notes": "· 性能第二轮：持久化轮询（每 45 秒一次）从 ~2.0 秒降到 ~0.53 秒——计划任务按文件指纹缓存、WMI 订阅与 BITS 合并为一次 PowerShell 调用。\n· 窗口最小化/被遮挡时前端暂停每 2 秒一次的整页轮询，恢复可见立即刷新，托盘常驻更省电。",
+  "published_at": "2027-01-02T06:53:53Z",
   "schema": 1,
-  "sig_v2": "3+3a5qgAAVnIIKULuadY06lBb5r4TnC5nzmcgmHhCwuJWnO2OOmwA0w7wS9gjVabAYVrILRWxl9xRZ7kpRdgBw==",
-  "tag": "v2027.1.1.2",
-  "version": "2027.1.1.2"
+  "sig_v2": "nrGD9vqPC2HYH5UmSRQfWzEV7fB9D5jbT5M6io2kIRlJKrI8vds+7Hc00qqVi+3SyE51Ky+EV+OoE4xRLnGsCw==",
+  "tag": "v2027.1.2.1",
+  "version": "2027.1.2.1"
 }

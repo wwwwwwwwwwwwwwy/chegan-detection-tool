@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -128,32 +129,13 @@ ConvertTo-Json -InputObject $o -Compress -Depth 4
 """
 
 
-def _collect_wmi() -> dict:
+def _norm_wmi(d) -> dict:
     out = {"filters": [], "cmdline": [], "script": [], "bindings": []}
-    raw = ""
-    try:
-        import winapi
-        raw = winapi.run_ps(_collect_wmi_ps(), timeout=25)
-    except Exception:
-        try:
-            r = subprocess.run([paths.system_exe(r"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", _collect_wmi_ps()],
-                               capture_output=True, timeout=25, creationflags=CREATE_NO_WINDOW)
-            raw = r.stdout.decode("mbcs", "replace")
-        except Exception:
-            return out
-    raw = (raw or "").strip()
-    try:
-        start = raw.find("{")
-        d = json.loads(raw[start:]) if start >= 0 else {}
-    except Exception:
-        return out
     if not isinstance(d, dict):
         return out
     filt = [str(x) for x in (d.get("filters") or []) if isinstance(x, (str, int))]
-    if any(x == "SCM Event Log Filter" for x in filt):
-        filt = [x for x in filt if x != "SCM Event Log Filter"]
-        out["filters"] = filt
-    # 只保留非系统自带 SCM 部分；若过滤器只剩其他名称则保留
+    # 只保留非系统自带 SCM 部分
+    filt = [x for x in filt if x != "SCM Event Log Filter"]
     out["filters"] = filt
     cmdl = []
     for x in d.get("cmdline") or []:
@@ -176,6 +158,28 @@ def _collect_wmi() -> dict:
     return out
 
 
+def _collect_wmi() -> dict:
+    out = {"filters": [], "cmdline": [], "script": [], "bindings": []}
+    raw = ""
+    try:
+        import winapi
+        raw = winapi.run_ps(_collect_wmi_ps(), timeout=25)
+    except Exception:
+        try:
+            r = subprocess.run([paths.system_exe(r"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", _collect_wmi_ps()],
+                               capture_output=True, timeout=25, creationflags=CREATE_NO_WINDOW)
+            raw = r.stdout.decode("mbcs", "replace")
+        except Exception:
+            return out
+    raw = (raw or "").strip()
+    try:
+        start = raw.find("{")
+        d = json.loads(raw[start:]) if start >= 0 else {}
+    except Exception:
+        return out
+    return _norm_wmi(d)
+
+
 def _collect_tasks_ps() -> str:
     return r"""
 $o=@()
@@ -187,7 +191,7 @@ ConvertTo-Json -InputObject @($o | Select-Object -First 500) -Compress -Depth 3
 """
 
 
-def _collect_tasks() -> dict:
+def _collect_tasks_live() -> dict:
     """红队 R69：采集非 Microsoft 内置计划任务（用户可创建 ONCE 任务作为持久化）。"""
     out = {}
     raw = ""
@@ -219,6 +223,60 @@ def _collect_tasks() -> dict:
     except Exception:
         pass
     return out
+
+
+_TASKS_CACHE_TTL = 600.0
+
+
+def _tasks_cache_file() -> str:
+    return os.path.join(paths.DATA_DIR, "persist_tasks_cache.json")
+
+
+def _tasks_fp() -> str:
+    """计划任务目录非 Microsoft 部分指纹：任务文件增删改都会让缓存失效，没变就不起 PowerShell。"""
+    h = hashlib.sha1()
+    try:
+        tdir = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "Tasks")
+        tnorm = os.path.normcase(tdir)
+        for dp, dn, fn in os.walk(tdir):
+            dn.sort()
+            fn.sort()
+            if os.path.normcase(dp) == tnorm:
+                dn[:] = [d for d in dn if d.lower() != "microsoft"]
+            for f in fn:
+                fp = os.path.join(dp, f)
+                try:
+                    st = os.stat(fp)
+                    h.update(("%s|%d|%d\n" % (fp.lower(), st.st_mtime_ns, st.st_size)).encode("utf-8", "replace"))
+                except OSError:
+                    pass
+    except Exception:
+        pass
+    return h.hexdigest()[:20]
+
+
+def _collect_tasks() -> dict:
+    fp = _tasks_fp()
+    cp = _tasks_cache_file()
+    try:
+        with open(cp, "r", encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict) and c.get("fp") == fp and isinstance(c.get("tasks"), dict) \
+                and 0 <= time.time() - float(c.get("ts") or 0.0) < _TASKS_CACHE_TTL:
+            return c["tasks"]
+    except Exception:
+        pass
+    live = _collect_tasks_live()
+    if live:
+        try:
+            os.makedirs(os.path.dirname(cp), exist_ok=True)
+            tmp = cp + ".tmp.%d" % os.getpid()
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"fp": fp, "ts": time.time(), "tasks": live}, f, ensure_ascii=False)
+            os.replace(tmp, cp)
+        except Exception:
+            pass
+    return live
 
 
 def _collect_services() -> dict:
@@ -256,6 +314,15 @@ def _collect_services() -> dict:
     return out
 
 
+def _norm_bits(d) -> list[dict]:
+    if isinstance(d, dict):
+        d = [d]
+    if not isinstance(d, list):
+        return []
+    return [{"name": str(x.get("name") or ""), "state": str(x.get("state") or ""),
+             "owner": str(x.get("owner") or "")} for x in d if isinstance(x, dict)][:100]
+
+
 def _collect_bits() -> list[dict]:
     ps = r"try { $j=@(Get-BitsTransfer -AllUsers -ErrorAction Stop); ConvertTo-Json -InputObject @($j | ForEach-Object { [ordered]@{name=[string]$_.DisplayName; state=[string]$_.JobState; owner=[string]$_.OwnerAccount} }) -Compress } catch { '[]' }"
     raw = ""
@@ -272,12 +339,42 @@ def _collect_bits() -> list[dict]:
     try:
         i = raw.find("[")
         d = json.loads(raw[i:]) if i >= 0 else []
-        if isinstance(d, dict):
-            d = [d]
-        return [{"name": str(x.get("name") or ""), "state": str(x.get("state") or ""),
-                 "owner": str(x.get("owner") or "")} for x in d if isinstance(x, dict)][:100]
     except Exception:
         return []
+    return _norm_bits(d)
+
+
+# 2027-01-02 性能：WMI 订阅 + BITS 合并到一次 PowerShell 调用（省掉一次 ~350ms 的 PowerShell 启动）
+_WMI_BITS_PS = r"""
+$w=[ordered]@{filters=@(); cmdline=@(); script=@(); bindings=@()}
+try { $w.filters=@(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter -ErrorAction Stop | Select-Object -ExpandProperty Name) } catch {}
+try { $w.cmdline=@(Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -ErrorAction Stop | ForEach-Object { [ordered]@{name=[string]$_.Name; cmd=[string]$_.CommandLineTemplate; executable=[string]$_.ExecutablePath} }) } catch {}
+try { $w.script=@(Get-CimInstance -Namespace root/subscription -ClassName ActiveScriptEventConsumer -ErrorAction Stop | ForEach-Object { [ordered]@{name=[string]$_.Name; script=[string]$_.ScriptText} }) } catch {}
+try { $w.bindings=@(Get-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -ErrorAction Stop | ForEach-Object { [string]$_.Consumer + ' <- ' + [string]$_.Filter }) } catch {}
+$b=@()
+try { $j=@(Get-BitsTransfer -AllUsers -ErrorAction Stop); $b=@($j | ForEach-Object { [ordered]@{name=[string]$_.DisplayName; state=[string]$_.JobState; owner=[string]$_.OwnerAccount} }) } catch {}
+ConvertTo-Json -InputObject ([ordered]@{wmi=$w; bits=$b}) -Compress -Depth 5
+"""
+
+
+def _collect_wmi_and_bits() -> tuple:
+    raw = ""
+    try:
+        import winapi
+        raw = winapi.run_ps(_WMI_BITS_PS, timeout=25)
+    except Exception:
+        raw = ""
+    if not raw.strip():
+        return _collect_wmi(), _collect_bits()
+    raw = raw.strip()
+    try:
+        start = raw.find("{")
+        d = json.loads(raw[start:]) if start >= 0 else {}
+    except Exception:
+        return _collect_wmi(), _collect_bits()
+    if not isinstance(d, dict) or "wmi" not in d:
+        return _collect_wmi(), _collect_bits()
+    return _norm_wmi(d.get("wmi")), _norm_bits(d.get("bits"))
 
 
 def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
@@ -341,6 +438,14 @@ def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
                     startup.append(fp)
         except Exception:
             pass
+    empty_wmi = {"filters": [], "cmdline": [], "script": [], "bindings": []}
+    wmi_d, bits_d = empty_wmi, []
+    if include_wmi and include_bits:
+        wmi_d, bits_d = _collect_wmi_and_bits()
+    elif include_wmi:
+        wmi_d = _collect_wmi()
+    elif include_bits:
+        bits_d = _collect_bits()
     return {
         "run": run,
         "winlogon": wl,
@@ -349,8 +454,8 @@ def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
         "com": com,
         "startup": startup,
         "browser_ext": _collect_browser_ext() if include_browser else {},
-        "wmi": _collect_wmi() if include_wmi else {"filters": [], "cmdline": [], "script": [], "bindings": []},
-        "bits": _collect_bits() if include_bits else [],
+        "wmi": wmi_d,
+        "bits": bits_d,
         "tasks": _collect_tasks() if include_tasks else {},
         "services": _collect_services() if include_services else {},
     }

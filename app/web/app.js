@@ -2496,6 +2496,12 @@ document.addEventListener('DOMContentLoaded', () => {
      （表现为界面越用越卡，而服务端看起来一切正常）。
      自调度的语义是"上一轮结束之后再等 N 毫秒" —— 永远不会重叠。 */
   (function pollLoop() {
+    // 2027-01-02：窗口最小化/被遮挡（document.hidden）时不再每 2 秒拉 450KB 的 /api/state、
+    // 也不做整页渲染；恢复可见时下面的 visibilitychange 会立刻补拉一次。托盘常驻时省电省 CPU。
+    if (document.hidden) {
+      setTimeout(pollLoop, Math.max(POLL_MS, 1500));
+      return;
+    }
     poll().then(() => setTimeout(pollLoop, POLL_MS),
                 () => setTimeout(pollLoop, POLL_MS));
   })();

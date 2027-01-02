@@ -15,6 +15,27 @@
 
 ---
 
+## v2027.1.2.1（2027-01-02）
+
+### 性能第二轮：持久化轮询 2.0 秒 → 0.53 秒 + 窗口隐藏时暂停 2 秒一次的整页轮询
+
+**一、持久化面快照（每 45 秒轮询一次）**
+- 实测：`persist.collect_snapshot()` 约 2015 ms，其中 `_collect_tasks` 914 ms（`Get-ScheduledTask`）、`_collect_wmi` 410 ms、`_collect_bits` 452 ms（三次独立起 PowerShell，每次自带 ~350 ms 启动），是 v2027.1.1.2 之后监控进程最大的常驻 CPU 来源。
+- 修正 `app/persist.py`：
+  - 计划任务采集走 `persist_tasks_cache.json`（用户数据目录）：按 `C:\Windows\System32\Tasks` 非 Microsoft 任务文件的 mtime/size SHA-1 指纹 + 600 秒 TTL 缓存；新增/删除/修改任务文件指纹立刻变化，下一次轮询就会重新查询 PowerShell（检测延迟仍 ≤45 秒）。
+  - WMI 事件订阅（4 个 `root/subscription` 查询）与 BITS 传输列表合并为**一次** PowerShell 调用 `_collect_wmi_and_bits()`，共用一次启动；单测仍可分别使用 `_collect_wmi()` / `_collect_bits()`，组合失败自动回退旧路径；`_norm_wmi` / `_norm_bits` 抽出共用。
+- 实测（隔离数据目录）：冷快照 2075 ms（首次任务查询 + 首次 CIM 冷启动）；二次起 **526–561 ms**（tasks 命中缓存、WMI+BITS 合并 503–646 ms）；tasks/wmi/bits 三次结果逐项相等。按 45 秒一轮折算：~4.4% 单核 → ~1.2% 单核。
+
+**二、窗口隐藏 / 最小化时暂停前端轮询（`app/web/app.js`）**
+- 原来 `pollLoop` 不管 `document.hidden` 都每 2 秒拉一次约 418KB 的 `/api/state` 并整页 render；托盘常驻/最小化时白耗 CPU 与服务端序列化。
+- 现在 `document.hidden` 时直接跳过这一轮 fetch（只保留定时器），恢复可见时由已有 `visibilitychange` 监听立刻补拉一次，界面状态即时刷新。
+
+**验证**
+- `tools/test_free_enhancements.py` 新增 6 项断言（WMI+BITS 合并结构、任务缓存写入与 <50ms 命中、缓存命中不调 PowerShell、冷指纹变化重新查询、热快照 <1200ms、app.js 隐藏暂停逻辑）并 ALL PASS。
+- `guard_preview.py` 71/71 PASS（前端仅加隐藏判断，不影响可见态轮询）。
+- live（部署后记录）：`persist_tasks_cache.json` 生成、快照轮询耗时与监控 CPU 复测。
+- 版本 v2027.1.2.1。
+
 ## v2027.1.1.2（2027-01-01）
 
 ### 重新发布 v2027.1.1.1 的性能更新（修正发版顺序）
