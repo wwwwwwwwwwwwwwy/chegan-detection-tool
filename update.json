@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "e2912575053cdc26f37c2172af4d0c7e978f4a79bbf4e86be9e181592efd5e0c",
+      "sha256": "8beceb0f3a9386d9531c14a0bd91c1d6ba436a7966931d6d67203529efe3a4a7",
       "size": 2414
     },
     {
@@ -367,8 +367,8 @@
     },
     {
       "path": "native_host.ps1",
-      "sha256": "f564d11122e6e03acdd058e602504ef17a96351447fca67b93a416763a02f3b6",
-      "size": 11014
+      "sha256": "fb319b8bba8df3546d0fbed024d0e5fa3c3fc51b8dfd06b506016dbe4316e4d4",
+      "size": 12917
     },
     {
       "path": "watchdog.py",
@@ -383,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "版本号规则改为：当天日期 + 当天上传次数（本版 2027-01-02 第 10 次上传 → v2027.1.2.10）。常驻后台降低占用：界面 30 秒无请求时进程扫描自动从 2 秒降到 4 秒（界面一打开立即恢复，200ms 快速观察仍保留）；换网监测的 WiFi netsh 查询改为换网或每 30 秒一次；诱捕沙箱 VM 每台改为 384MB / 1 vCPU，新增「完成后自动关闭虚拟机」（默认勾选，完成后约 12 秒自动断电，可取消）。",
-  "published_at": "2027-01-02T12:12:04Z",
+  "notes": "修复「车干的检测工具」原生窗口发糊：native_host.ps1 在创建窗口前声明 PerMonitorV2 高 DPI 感知（失败则 SetProcessDpiAwarenessContext 兜底），并按系统 DPI 放大窗口初始尺寸。此前窗口按 96 DPI 创建后在 2880x1620 / 175% 屏幕上被整窗位图拉伸 1.75 倍导致文字发糊；修复后窗口实测 DPI 168、物理尺寸 2660x1536，文字与图标清晰。",
+  "published_at": "2027-01-02T12:56:46Z",
   "schema": 1,
-  "sig_v2": "IOwGivoxgNv6jpAErK+UEFEsDt/4q/hfoH4BTM8UuhGKvmugbVSlr62Hc0pUoZEiU7gRT83FUkB/spnCl90wCQ==",
-  "tag": "v2027.1.2.10",
-  "version": "2027.1.2.10"
+  "sig_v2": "LQ1SdGVzbjN5pB7eTX1S5gEHqEFwKnfikEjz2fcqrsTNsANssau4BUqp+pV77+Vrvoq7ylg1O6h5WQ2GchQiCQ==",
+  "tag": "v2027.1.2.11",
+  "version": "2027.1.2.11"
 }

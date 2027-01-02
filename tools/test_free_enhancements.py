@@ -1259,6 +1259,19 @@ _st_vl = _lab.status()
 check("vmlab status exposes auto_stop/auto_stopped defaults", _st_vl.get("auto_stop") is True and _st_vl.get("auto_stopped") is False)
 check("UI offers auto-close checkbox and auto-closed phase text", 'id="vlAutoStop"' in _h3 and "虚拟机已自动关闭" in _gjs3 and "auto_stop" in _gjs3)
 
+# ---------------- v2027.1.2.11 原生窗口高 DPI 感知（修复 175% 缩放发糊） ----------------
+print("== native host DPI awareness ==")
+_nh_path = os.path.join(DEV, "native_host.ps1")
+_nh_bytes = open(_nh_path, "rb").read()
+_nhs = _nh_bytes.decode("utf-8-sig", "replace")
+check("native host declares PerMonitorV2 before creating any form",
+      _nh_bytes[:3] == b"\xef\xbb\xbf" and "SetHighDpiMode([System.Windows.Forms.HighDpiMode]::PerMonitorV2)" in _nhs
+      and _nhs.index("SetHighDpiMode") < _nhs.index("New-Object System.Windows.Forms.Form"))
+check("native host falls back to SetProcessDpiAwarenessContext and logs DPI info",
+      "SetProcessDpiAwarenessContext" in _nhs and "GetDpiForSystem" in _nhs
+      and "dpiAware=' + $script:dpiAware + ' scale=' + $script:dpiScale" in _nhs)
+check("native host scales initial window size by dpiScale", "1520 * $sc" in _nhs and "960 * $sc" in _nhs)
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

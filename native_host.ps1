@@ -7,6 +7,31 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+# ---- 高 DPI 感知（v2027.1.2.11）：必须在创建任何窗口前设置。
+# 否则 PowerShell 宿主按 96 DPI 创建 WinForms/WebView2 窗口，Windows 再把整窗位图拉伸 1.75 倍（2880x1620, 175%），
+# 界面文字/图标就会发糊（实测窗口 GetDpiForWindow=96，实际是位图放大）。----
+$script:dpiAware = $false
+try {
+    if ([System.Windows.Forms.Application].GetMethod('SetHighDpiMode')) {
+        $script:dpiAware = [bool][System.Windows.Forms.Application]::SetHighDpiMode([System.Windows.Forms.HighDpiMode]::PerMonitorV2)
+    }
+} catch {}
+if (-not $script:dpiAware) {
+    try {
+        Add-Type -Namespace Win32Dpi -Name Native -MemberDefinition ' [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); '
+        if (-not [Win32Dpi.Native]::SetProcessDpiAwarenessContext([IntPtr](-4))) { [Win32Dpi.Native]::SetProcessDPIAware() | Out-Null }
+        $script:dpiAware = $true
+    } catch {}
+}
+$script:dpiScale = 1.0
+try {
+    Add-Type -Namespace Win32Dpi2 -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetDpiForSystem();'
+    $d = [int][Win32Dpi2.Native]::GetDpiForSystem()
+    if ($d -ge 96) { $script:dpiScale = [double]$d / 96.0 }
+} catch {
+    try { $g0 = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $script:dpiScale = [double]$g0.DpiX / 96.0; $g0.Dispose() } catch {}
+}
+
 $dataDir = Join-Path $env:LOCALAPPDATA 'SilverFoxSentinel'
 $logFile = Join-Path $dataDir 'native-host.log'
 $markerFile = Join-Path $dataDir 'native-host.fallback'
@@ -60,7 +85,7 @@ $port = 8787
 try { $u = [Uri]$Url; if ($u.Port -gt 0) { $port = $u.Port } } catch {}
 $DllDir = Find-DllDir $DllDir
 $Icon = Find-IconPath $Icon
-Write-HostLog ('start url=' + $Url + ' dll=' + $DllDir + ' icon=' + $Icon + ' ps=' + $PSVersionTable.PSVersion.ToString())
+Write-HostLog ('start url=' + $Url + ' dll=' + $DllDir + ' icon=' + $Icon + ' ps=' + $PSVersionTable.PSVersion.ToString() + ' dpiAware=' + $script:dpiAware + ' scale=' + $script:dpiScale)
 
 function Start-BrowserFallback {
     param([string]$Why = '')
@@ -138,16 +163,19 @@ function Test-ServicePort {
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $script:form = New-Object System.Windows.Forms.Form
 $script:form.Text = '车干的检测工具'
-$script:form.Width = 1520
-$script:form.Height = 960
+$sc = if ($script:dpiScale -and $script:dpiScale -gt 1.0) { [double]$script:dpiScale } else { 1.0 }
+$script:form.Width = [int][Math]::Round(1520 * $sc)
+$script:form.Height = [int][Math]::Round(960 * $sc)
 $script:form.StartPosition = 'Manual'
 try {
     $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    if ($script:form.Width -gt $wa.Width) { $script:form.Width = $wa.Width }
+    if ($script:form.Height -gt $wa.Height) { $script:form.Height = $wa.Height }
     $px = $wa.X + [Math]::Max(0, [int](($wa.Width - $script:form.Width) / 2))
     $py = $wa.Y + [Math]::Max(0, [int](($wa.Height - $script:form.Height) / 2))
     $script:form.Location = New-Object System.Drawing.Point($px, $py)
 } catch {}
-$script:form.MinimumSize = New-Object System.Drawing.Size(900, 600)
+$script:form.MinimumSize = New-Object System.Drawing.Size([int][Math]::Round(900 * $sc), [int][Math]::Round(600 * $sc))
 $script:form.BackColor = [System.Drawing.Color]::White
 $script:form.ShowIcon = $true
 if ($Icon) {
