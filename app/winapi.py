@@ -1295,6 +1295,21 @@ def start_self_harden(interval: float = 8.0) -> None:
         pass
 
 
+def _pid_service_name(pid: int) -> str:
+    """按 PID 找对应的 Windows 服务名（给拒绝信息加上可操作提示用；找不到返回空串）。"""
+    try:
+        import psutil
+        for s in psutil.win_service_iter():
+            try:
+                if s.pid() == int(pid):
+                    return str(s.name() or "")
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
 def kill_allowed(pid: int) -> tuple[bool, str]:
     """红队 R16：本地 API 只能结束当前用户会话内的普通/中低完整性进程。
 
@@ -1313,7 +1328,15 @@ def kill_allowed(pid: int) -> tuple[bool, str]:
             if k32.ProcessIdToSessionId(int(pid), ctypes.byref(sid)) and \
                     k32.ProcessIdToSessionId(os.getpid(), ctypes.byref(cur)):
                 if sid.value == 0 or sid.value != cur.value:
-                    return False, "拒绝：不能通过接口结束服务会话或其他会话的进程"
+                    if sid.value == 0:
+                        svc = _pid_service_name(int(pid))
+                        if svc:
+                            return False, (f"拒绝：{p.name()}（PID {int(pid)}）是 Windows 服务「{svc}」的进程（服务会话 0），"
+                                           f"结束进程接口不直接结束服务；请在「启动与登录项」里禁用它的自启，"
+                                           f"或用管理员命令 sc stop {svc} / services.msc 停止服务")
+                        return False, ("拒绝：不能通过接口结束服务会话（会话 0）的进程；若它是 Windows 服务，"
+                                       "请在「启动与登录项」里禁用自启，或用管理员命令 sc stop <服务名> / services.msc 停止服务")
+                    return False, "拒绝：不能通过接口结束其他登录会话的进程"
         except Exception:
             pass
         rid = _token_integrity_rid(pid)

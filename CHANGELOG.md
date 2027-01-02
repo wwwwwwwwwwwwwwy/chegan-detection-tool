@@ -14,6 +14,17 @@
 
 ---
 
+## v2027.1.2.13（2027-01-02，当天第 13 次上传）
+
+### 结束服务进程被拒时给出明确原因与处理方法
+
+- 用户反馈：在进程监控里点结束 `ESurfingSvr.exe`（中国电信天翼宽带客户端组件，Windows 服务 `ESurfingSvr`，LocalSystem / 服务会话 0 / 开机自启），弹出「拒绝：不能通过接口结束服务会话或其他会话的进程」，不明白怎么回事。
+- 原因（`app/winapi.py` `kill_allowed` 的 R16 安全闸，不是故障）：本地接口只允许结束当前登录会话内的普通/中低完整性进程；服务会话（会话 0）进程与其他会话、高完整性（管理员/SYSTEM）进程一律拒绝，防止拿到本地令牌的普通权限程序借管理员服务之手结束系统服务/安全进程。`ESurfingSvr.exe` 由 `services.exe` 拉起、运行在会话 0，因此被拒。
+- 改进（`app/winapi.py`）：拒绝时按 PID 反查 Windows 服务名（`_pid_service_name`，psutil `win_service_iter`），把笼统提示改成可操作提示：
+  - 命中服务：「拒绝：ESurfingSvr.exe（PID x）是 Windows 服务「ESurfingSvr」的进程（服务会话 0），结束进程接口不直接结束服务；请在「启动与登录项」里禁用它的自启，或用管理员命令 `sc stop ESurfingSvr` / services.msc 停止服务」；
+  - 服务名查不到时也说明是服务会话 0 进程并给出同样处理建议；其他登录会话单独提示。
+- 说明：进程被标「中危 52」来自 P032（发现 2 个线程起始地址在私有 RWX 可执行内存，属注入启发式）+ 该程序签名证书已过期（校验异常 unknown）；它是 `C:\Program Files (x86)\Chinatelecom_GDPortal\ESurfingSvr.exe`（中数通信息有限公司 / 中国电信体系），是否保留由用户决定。本工具「启动与登录项」里对服务的禁用是 `sc config start= disabled`（只禁自启），要立刻停掉正在运行的实例需 `sc stop` 或重启。
+
 ## v2027.1.2.12（2027-01-02，当天第 12 次上传）
 
 ### 修复 WPS 类 COM 劫持误报与残留任务告警；新增「强制 HTTPS 不降级」加固开关

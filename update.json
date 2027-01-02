@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "db4df2bd80d07f8985f578b370313818dde8754e42bfcb31330b99e11c5e42c6",
+      "sha256": "aceddddad05c7bdede9c2e7790722e26071e4acba471c5874493e179af067938",
       "size": 2414
     },
     {
@@ -357,8 +357,8 @@
     },
     {
       "path": "app/winapi.py",
-      "sha256": "6e8ac71c41af3a2c557520a7cc7dee2c9f1328e8cd80ad0afa04721519620a6c",
-      "size": 60928
+      "sha256": "7e36661d81491ce3e4b4f5305970f015e43b8b14ed3a9dd8c0b96cbd388cf40d",
+      "size": 62195
     },
     {
       "path": "launcher.pyw",
@@ -383,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修复 WPS 类 COM 劫持误报：解析 HKCU CLSID 时保留未加引号路径中的空格（此前 \"D:\\Temp\\wps-install\\WPS Office\\...\" 被截断成假路径并按可写目录报严重 94）；指向不存在文件的残留注册不再按劫持告警；带有效数字签名的每用户 COM 注册不再误报（未签名且位于可写目录/覆盖系统组件仍按原规则告警）；T004 计划任务规则对已不存在的残留任务和有效签名的正规软件不再报高危；persist COM 快照忽略残留项。安全加固新增第 15 个开关「强制 HTTPS 不降级（HTTPS-Only 严格模式）」：写入 Edge/Chrome 策略 HttpsOnlyMode=force_enabled（严格模式，遇纯 HTTP 先拦截提示不自动降级）与 Edge HttpsUpgradesEnabled=1，保存原值可单项关闭或一键恢复，重启浏览器生效，可在 edge://policy / chrome://policy 核对。",
-  "published_at": "2027-01-02T13:11:20Z",
+  "notes": "「结束进程」被拒时给出明确原因和处理方法：当目标是 Windows 服务进程（服务会话 0）时，拒绝信息会写明进程名、PID、对应服务名（如 ESurfingSvr），并提示到「启动与登录项」禁用自启，或用管理员命令 sc stop <服务名> / services.msc 停止服务；不再只显示笼统的「不能通过接口结束服务会话或其他会话的进程」。安全闸本身保持不变（服务会话/其他会话/高完整性进程仍不直接结束）。",
+  "published_at": "2027-01-02T13:29:37Z",
   "schema": 1,
-  "sig_v2": "wLWygsqlzLGoIepRcpaRGrtol4Bw7le9JjD4Q3vUQ6b8JE2xH/AWBdGnADBHZeH5xJKKws2WF8ThoTyyWZeODg==",
-  "tag": "v2027.1.2.12",
-  "version": "2027.1.2.12"
+  "sig_v2": "wVrlAJhVpgH84HSPbnsIbNh7euDrj/c1fb/biEebwPWFH09qq3PvBuJhwzTu+QmXDBeU+ikkGGmIiGawdrNlAg==",
+  "tag": "v2027.1.2.13",
+  "version": "2027.1.2.13"
 }

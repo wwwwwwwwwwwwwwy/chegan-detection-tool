@@ -1340,6 +1340,13 @@ finally:
         pass
 check("harden https_only uses saved orig restore path", "https_only" in _hdsrc and "_https_snaps" in _hdsrc and "_https_on_ok" in _hdsrc)
 
+# ---------------- v2027.1.2.13 服务进程拒绝提示 ----------------
+print("== service process kill refusal hint ==")
+_kls = open(os.path.join(DEV, "app", "winapi.py"), encoding="utf-8", errors="replace").read()
+check("kill_allowed names service and gives sc stop / startup page hint",
+      "def _pid_service_name" in _kls and "是 Windows 服务「" in _kls and "sc stop {svc}" in _kls
+      and "启动与登录项" in _kls and "服务会话 0" in _kls)
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)
