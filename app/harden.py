@@ -29,6 +29,16 @@ _CACHE_TTL = 12.0
 NETBT_IF = r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces"
 POLICY_DNS = r"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient"
 POLICY_WINHTTP = r"SOFTWARE\Policies\Microsoft\Windows\WinHttp"
+POLICY_EDGE = r"SOFTWARE\Policies\Microsoft\Edge"
+POLICY_CHROME = r"SOFTWARE\Policies\Google\Chrome"
+# 强制 HTTPS 不降级（v2027.1.2.12）：Chromium 系浏览器的 HTTPS-Only 严格模式 + 自动 HTTPS 升级。
+# Edge 官方策略文档：HttpsOnlyMode=force_enabled（Strict 模式，遇纯 HTTP 站点先拦截提示，不自动退回明文）、
+# HttpsUpgradesEnabled=1（自动 HTTPS 升级）；Chrome：HttpsOnlyMode=force_enabled（REG_SZ）。
+HTTPS_POLICY = [
+    (POLICY_EDGE, "HttpsOnlyMode", "force_enabled"),
+    (POLICY_EDGE, "HttpsUpgradesEnabled", 1),
+    (POLICY_CHROME, "HttpsOnlyMode", "force_enabled"),
+]
 INET_SET = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 TS_KEY = r"SYSTEM\CurrentControlSet\Control\Terminal Server"
 SCHANNEL = r"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols"
@@ -59,6 +69,15 @@ def _w_dword(root, path: str, name: str, val: int) -> bool:
         return False
 
 
+def _w_str(root, path: str, name: str, val: str) -> bool:
+    try:
+        with winreg.CreateKeyEx(root, path, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, name, 0, winreg.REG_SZ, str(val))
+        return True
+    except Exception:
+        return False
+
+
 def _del_val(root, path: str, name: str) -> bool:
     try:
         with winreg.OpenKey(root, path, 0, winreg.KEY_SET_VALUE) as k:
@@ -72,7 +91,10 @@ def _del_val(root, path: str, name: str) -> bool:
 
 def _restore_val(root, path: str, name: str, snap: dict) -> bool:
     if isinstance(snap, dict) and snap.get("exists"):
-        return _w_dword(root, path, name, int(snap.get("value") or 0))
+        v = snap.get("value")
+        if isinstance(v, str):
+            return _w_str(root, path, name, v)
+        return _w_dword(root, path, name, int(v or 0))
     return _del_val(root, path, name)
 
 
@@ -123,6 +145,32 @@ def _tls_off_ok() -> bool:
             return False
         if e["name"] == "DisabledByDefault" and int(s.get("value") or 0) != 1:
             return False
+    return True
+
+
+def _https_snaps() -> list[dict]:
+    out = []
+    for path, name, _want in HTTPS_POLICY:
+        out.append({"root": "HKLM", "path": path, "name": name, "snap": _r_val(HKLM, path, name)})
+    return out
+
+
+def _https_on_ok() -> bool:
+    """三项策略是否全部就位：Edge/Chrome HttpsOnlyMode=force_enabled 且 Edge HttpsUpgradesEnabled=1。"""
+    for path, name, want in HTTPS_POLICY:
+        s = _r_val(HKLM, path, name)
+        if not s.get("exists"):
+            return False
+        v = s.get("value")
+        if isinstance(want, str):
+            if str(v or "").strip().lower() != want.lower():
+                return False
+        else:
+            try:
+                if int(v) != int(want):
+                    return False
+            except Exception:
+                return False
     return True
 
 
@@ -418,6 +466,17 @@ def build_status(raw: dict) -> dict:
     add("tls_legacy_off", "加密与实时防护", "禁用 TLS 1.0 / 1.1 老加密",
         "只保留 TLS 1.2 及以上（老网银 / 老客户端可能连不上；重启后对所有程序生效）。",
         tls_on, "已禁用 TLS 1.0 / 1.1" if tls_on else "仍允许 TLS 1.0 / 1.1", "SCHANNEL Client/Server", reboot=True)
+    https_on = _https_on_ok()
+    _hp = {(_p, _n): _r_val(HKLM, _p, _n).get("value") for _p, _n, _w in HTTPS_POLICY}
+    add("https_only", "加密与实时防护", "强制 HTTPS 不降级（HTTPS-Only 严格模式）",
+        "给 Microsoft Edge 和 Google Chrome 下发企业策略：HttpsOnlyMode=force_enabled（严格模式：地址栏自动升级 https，"
+        "遇到不支持 HTTPS 的网站先拦截提示，不会自动退回明文 http）并开启自动 HTTPS 升级。只作用于 Edge/Chrome 浏览器"
+        "（Firefox 等其它浏览器与普通软件不覆盖）；纯 http 的内网管理页/老网站会被拦截（可手动选择继续访问）；"
+        "重启浏览器后生效，可在 edge://policy / chrome://policy 核对。",
+        https_on, "已强制 HTTPS 不降级（Edge + Chrome 策略）" if https_on else "未强制（浏览器可能退回明文 HTTP）",
+        "Edge HttpsOnlyMode=%s · Edge HttpsUpgradesEnabled=%s · Chrome HttpsOnlyMode=%s" % (
+            _hp.get((POLICY_EDGE, "HttpsOnlyMode")), _hp.get((POLICY_EDGE, "HttpsUpgradesEnabled")),
+            _hp.get((POLICY_CHROME, "HttpsOnlyMode"))))
 
     # ---------------- 虚拟化安全
     vbs = raw.get("vbs") or {}
@@ -522,6 +581,8 @@ Write-Output ('##RES ' + (ConvertTo-Json -InputObject ([ordered]@{ names = @($o)
                 "doh_existed": {s: bool(_doh_entry(raw, s)) for s in ALI_DNS}}
     if id_ == "tls_legacy_off":
         return {"reg": _tls_snaps()}
+    if id_ == "https_only":
+        return {"reg": _https_snaps()}
     if id_ == "hvci_on":
         return {"reg": [_reg_snap(HKLM, HVCI_KEY, "Enabled")]}
     return {}
@@ -800,6 +861,23 @@ def _apply(id_: str, on: bool, orig: dict, raw: dict) -> tuple[bool, str]:
         else:
             ok = all(_del_val(HKLM, e["path"], e["name"]) for e in _tls_snaps())
         return bool(ok), "已恢复为修改前的 TLS 1.0/1.1 设置（重启后生效）" if ok else "恢复 TLS 设置失败"
+    if id_ == "https_only":
+        if on:
+            ok = True
+            for path, name, want in HTTPS_POLICY:
+                if isinstance(want, str):
+                    ok = _w_str(HKLM, path, name, want) and ok
+                else:
+                    ok = _w_dword(HKLM, path, name, int(want)) and ok
+            ok = ok and _https_on_ok()
+            return bool(ok), ("已下发强制 HTTPS 不降级策略（Edge + Chrome，HttpsOnlyMode=force_enabled）；重启浏览器后生效，"
+                              "可在 edge://policy / chrome://policy 核对") if ok else "写入 HTTPS 策略失败（需要管理员权限）"
+        regs = (orig or {}).get("reg") or []
+        if regs:
+            ok = all(_reg_apply_snap(e) for e in regs)
+        else:
+            ok = all(_del_val(HKLM, p, n) for p, n, _w in HTTPS_POLICY)
+        return bool(ok), "已恢复为修改前的 HTTPS 策略（重启浏览器后生效）" if ok else "恢复 HTTPS 策略失败"
     if id_ == "hvci_on":
         ok = _w_dword(HKLM, HVCI_KEY, "Enabled", 1 if on else 0)
         return ok, ("内存完整性已设为开启（重启后生效）" if on else "内存完整性已设为关闭（重启后生效）") if ok else "写入内存完整性设置失败（需要管理员权限）"
@@ -837,7 +915,7 @@ Write-Output ('##RES ' + (ConvertTo-Json -InputObject $res -Compress -Depth 4))
             return True, "无原值记录"
         r = _ps_rules_by_name(True, names)
         return bool(r.get("ok")), "已恢复 %d 条入站共享/发现规则" % int(r.get("done") or 0)
-    if id_ in ("rdp_off", "llmnr_off", "wpad_off", "tls_legacy_off", "hvci_on"):
+    if id_ in ("rdp_off", "llmnr_off", "wpad_off", "tls_legacy_off", "https_only", "hvci_on"):
         regs = o.get("reg") or []
         if not regs:
             return True, "无原值记录"

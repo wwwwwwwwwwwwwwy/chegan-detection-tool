@@ -82,8 +82,8 @@
     },
     {
       "path": "app/harden.py",
-      "sha256": "18fc9f357be4036a630ba2eedaa2883e40398d6397bade5caa7f3fe90e841e86",
-      "size": 52689
+      "sha256": "f94bb726cb6bc058410352b19a080d0758a5dd749a4870df2dfa5cee410e5f86",
+      "size": 56727
     },
     {
       "path": "app/heal_system.py",
@@ -152,8 +152,8 @@
     },
     {
       "path": "app/persist.py",
-      "sha256": "ceb98204a2474ce93f301b709e795f1c485b8c33cfcb2b0e8bf72abe1e6f33c6",
-      "size": 49398
+      "sha256": "0ef1a4dfee44577b1d1dd7f16c7186591ceda1563be969cb5e8b4df17cba658b",
+      "size": 50081
     },
     {
       "path": "app/quarantine.py",
@@ -197,8 +197,8 @@
     },
     {
       "path": "app/rules.py",
-      "sha256": "81cf00811f9726a34fe7c16ce6a59dd2f92d795fef7fbebe37e6e65b55d7261c",
-      "size": 157143
+      "sha256": "d499a1729b4c29ac47d1a97c1cacf809eb0612d3ad9da7fd4e7a93107e811990",
+      "size": 158801
     },
     {
       "path": "app/runtime_security.py",
@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "8beceb0f3a9386d9531c14a0bd91c1d6ba436a7966931d6d67203529efe3a4a7",
+      "sha256": "db4df2bd80d07f8985f578b370313818dde8754e42bfcb31330b99e11c5e42c6",
       "size": 2414
     },
     {
@@ -322,8 +322,8 @@
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "d633a2db5c63afc5ea638877ddbe1b2bbebedebd667ceab29537c9992f974c9c",
-      "size": 74942
+      "sha256": "5a80e237e361c6f8eb388dd4be58076518ec71df7fcf6ac295f9dbf61c77650d",
+      "size": 74992
     },
     {
       "path": "app/web/icon-motion.js",
@@ -357,8 +357,8 @@
     },
     {
       "path": "app/winapi.py",
-      "sha256": "aa0c5c4a71f1c730b7fc36ba6ee2ead112a303d2e338b2346e4a1cf04d830626",
-      "size": 60223
+      "sha256": "6e8ac71c41af3a2c557520a7cc7dee2c9f1328e8cd80ad0afa04721519620a6c",
+      "size": 60928
     },
     {
       "path": "launcher.pyw",
@@ -383,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修复「车干的检测工具」原生窗口发糊：native_host.ps1 在创建窗口前声明 PerMonitorV2 高 DPI 感知（失败则 SetProcessDpiAwarenessContext 兜底），并按系统 DPI 放大窗口初始尺寸。此前窗口按 96 DPI 创建后在 2880x1620 / 175% 屏幕上被整窗位图拉伸 1.75 倍导致文字发糊；修复后窗口实测 DPI 168、物理尺寸 2660x1536，文字与图标清晰。",
-  "published_at": "2027-01-02T12:56:46Z",
+  "notes": "修复 WPS 类 COM 劫持误报：解析 HKCU CLSID 时保留未加引号路径中的空格（此前 \"D:\\Temp\\wps-install\\WPS Office\\...\" 被截断成假路径并按可写目录报严重 94）；指向不存在文件的残留注册不再按劫持告警；带有效数字签名的每用户 COM 注册不再误报（未签名且位于可写目录/覆盖系统组件仍按原规则告警）；T004 计划任务规则对已不存在的残留任务和有效签名的正规软件不再报高危；persist COM 快照忽略残留项。安全加固新增第 15 个开关「强制 HTTPS 不降级（HTTPS-Only 严格模式）」：写入 Edge/Chrome 策略 HttpsOnlyMode=force_enabled（严格模式，遇纯 HTTP 先拦截提示不自动降级）与 Edge HttpsUpgradesEnabled=1，保存原值可单项关闭或一键恢复，重启浏览器生效，可在 edge://policy / chrome://policy 核对。",
+  "published_at": "2027-01-02T13:11:20Z",
   "schema": 1,
-  "sig_v2": "LQ1SdGVzbjN5pB7eTX1S5gEHqEFwKnfikEjz2fcqrsTNsANssau4BUqp+pV77+Vrvoq7ylg1O6h5WQ2GchQiCQ==",
-  "tag": "v2027.1.2.11",
-  "version": "2027.1.2.11"
+  "sig_v2": "wLWygsqlzLGoIepRcpaRGrtol4Bw7le9JjD4Q3vUQ6b8JE2xH/AWBdGnADBHZeH5xJKKws2WF8ThoTyyWZeODg==",
+  "tag": "v2027.1.2.12",
+  "version": "2027.1.2.12"
 }

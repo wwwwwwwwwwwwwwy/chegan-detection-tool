@@ -14,6 +14,25 @@
 
 ---
 
+## v2027.1.2.12（2027-01-02，当天第 12 次上传）
+
+### 修复 WPS 类 COM 劫持误报与残留任务告警；新增「强制 HTTPS 不降级」加固开关
+
+- 用户反馈：告警时间线全是 WPS 的「COM 劫持（HKCU CLSID 覆盖）· 严重 94」。核查后确认是误报，原因有两层：
+  1. `winapi._com_parse_exe` 解析**未加引号且含空格**的 LocalServer32/InprocServer32 值（如 `D:\Temp\wps-install\WPS Office\12.1.0.21541\office6\wps.exe /Automation`）时在第一个空格处截断，得到 `D:\Temp\wps-install\WPS` 这种不存在的假路径；既查不到数字签名（unknown），又命中 `\Temp` 强信号目录，被按「指向公共可写目录」判 94 分。
+  2. 这些 HKCU CLSID 是 WPS 早先装在 `D:\Temp\wps-install` 后卸载/移动留下的残留（20 个不同路径指向的文件目前全部不存在）。旧规则不检查文件是否存在、也不看数字签名，49 条残留注册全部被当成劫持。
+- 修复：
+  - `app/winapi.py` `_com_parse_exe`：未加引号的路径改为匹配到第一个可执行扩展名（exe/dll/ocx/scr/com/cpl）为止，保留路径中的空格并正确截掉后面参数；支持盘符 / UNC / 环境变量。解析测试：`D:\Temp\wps-install\WPS Office\...\wps.exe /Automation` → 完整 wps.exe 路径。
+  - `app/rules.py` `rules_com`：目标文件不存在的残留注册直接跳过（无法被加载执行）；带有效数字签名的组件（kind=ok）视为正规软件的每用户 COM 注册不再报警，仅当它覆盖 HKLM 指向另一文件的同名 CLSID 时给「中 48」；未签名且位于强信号目录 / 覆盖系统组件的原有严重、高危规则保留不变。
+  - `app/rules.py` `rules_tasks` T004：命中非常规目录时再检查目标文件——不存在（残留任务，如 WPS 从 Temp 卸载后留下的 3 个计划任务）或带有效数字签名 → 不按高危报；未签名且实际存在的仍报。
+  - `app/persist.py`：COM 快照忽略不存在的残留注册；差异比较改为比较注册表原始值，解析器改进不再误触发 PS005「COM 新增/变化」。
+- 安全加固新增第 15 个开关「**强制 HTTPS 不降级（HTTPS-Only 严格模式）**」（`app/harden.py` + `guardpages.js` 全开确认文案）：
+  - 写入 Edge 策略 `HKLM\SOFTWARE\Policies\Microsoft\Edge`：`HttpsOnlyMode=force_enabled`（REG_SZ，严格模式：自动升级 https，遇不支持 HTTPS 的站点先拦截提示，不自动退回明文）、`HttpsUpgradesEnabled=1`（REG_DWORD，自动 HTTPS 升级）；
+  - 写入 Chrome 策略 `HKLM\SOFTWARE\Policies\Google\Chrome`：`HttpsOnlyMode=force_enabled`（REG_SZ）；
+  - 支持原值快照（新增 REG_SZ 写入/恢复）与一键恢复；重启浏览器后生效，地址栏可访问 `edge://policy` / `chrome://policy` 核对。
+  - 边界：只覆盖 Microsoft Edge 与 Google Chrome；纯 HTTP 的内网管理页/老网站会被严格模式拦截并提示（可手动选择继续）；不影响其它软件自己的连接方式，也不是系统级全局 HTTPS 强制。
+- 关于「安全加固这些东西真的会改？」：**会**，每个开关都直接改真实系统设置（防火墙配置/入站规则、RDP、LLMNR、WPAD、NetBIOS、SMB 客户端/服务端、Defender 网络保护、DNS+DoH、Schannel TLS 1.0/1.1、HVCI、浏览器策略），修改前逐项保存原值到 `%ProgramData%\SilverFoxSentinel\harden_saved.json`，可单项关回或一键恢复。此前 live 已实测 14 项「全开 → 系统状态实际变化 → 一键恢复 → 与原值快照逐项对比 STATE DIFF {}」；本版新开关也做了 live 开/关往返实测（见 LOG.md / 发布说明）。
+
 ## v2027.1.2.11（2027-01-02，当天第 11 次上传）
 
 ### 修复原生窗口发糊：高 DPI 感知（175% 缩放下清晰渲染）

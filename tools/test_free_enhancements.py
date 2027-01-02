@@ -198,7 +198,8 @@ check("WMI command consumer critical", any(x["rule_id"] == "PS008" and x["level"
 cur5 = json.loads(json.dumps(base)); cur5["browser_ext"]["Chrome:abc"] = {"browser": "Chrome", "id": "abc", "version": "1", "name": "Evil", "permissions": ["nativeMessaging"], "dangerous": ["nativeMessaging"]}
 f5 = persist.diff_snapshots(base, cur5)
 check("browser dangerous extension high", any(x["rule_id"] == "PS007" and x["level"] == "high" for x in f5), f5)
-cur6 = json.loads(json.dumps(base)); cur6["com"]["{GUID}|InprocServer32"] = {"exe": r"C:\Users\Public\x.dll", "path": "", "hklm_exists": False}
+_pcom = os.path.join(ROOT, "com_writable_probe.dll"); open(_pcom, "wb").write(b"MZ" + b"\0" * 62)
+cur6 = json.loads(json.dumps(base)); cur6["com"]["{GUID}|InprocServer32"] = {"exe": _pcom, "raw": _pcom, "path": _pcom, "hklm_exists": False}
 f6 = persist.diff_snapshots(base, cur6)
 check("COM hijack in writable path high", any(x["rule_id"] == "PS005" and x["level"] == "high" for x in f6), f6)
 # PersistScanner with mocked collector
@@ -570,9 +571,10 @@ try:
     _it = _hit[0]
     check("startupmgr script host only -> warn", _it["risk"] == "warn" and _it["enabled"] and "脚本宿主" in (_it.get("risk_reason") or ""), _it.get("risk_reason"))
     check("startupmgr protects microsoft services", all(x.get("protected") for x in _d1["items"] if x["kind"] == "service" and x.get("microsoft")))
+    _com_bad_p = os.path.join(ROOT, "com_bad_probe.exe"); open(_com_bad_p, "wb").write(b"MZ" + b"\0" * 62)
     _oth = _sm._collect_other({"disabled": {}}, {"com": {
         "{OK}": {"exe": r"C:\Program Files\Foo\foo.exe", "raw": r"C:\Program Files\Foo\foo.exe"},
-        "{BAD}": {"exe": r"C:\Users\Public\x.exe", "raw": r"C:\Users\Public\x.exe"}}})
+        "{BAD}": {"exe": _com_bad_p, "raw": _com_bad_p}}})
     _com = [x for x in _oth if "COM" in (x.get("name") or "")]
     check("startupmgr lists only suspicious COM overrides", len(_com) == 1 and "{BAD}" in _com[0]["name"]
           and _com[0].get("risk_hint", ("", ""))[0] == "risk" and _com[0].get("manageable") is False, _com)
@@ -1271,6 +1273,72 @@ check("native host falls back to SetProcessDpiAwarenessContext and logs DPI info
       "SetProcessDpiAwarenessContext" in _nhs and "GetDpiForSystem" in _nhs
       and "dpiAware=' + $script:dpiAware + ' scale=' + $script:dpiScale" in _nhs)
 check("native host scales initial window size by dpiScale", "1520 * $sc" in _nhs and "960 * $sc" in _nhs)
+
+# ---------------- v2027.1.2.12 COM / T004 误报修复 + 强制 HTTPS 不降级开关 ----------------
+print("== COM/T004 false-positive fixes + force HTTPS hardening ==")
+import rules as _rules
+check("com path parser keeps spaces in unquoted LocalServer32",
+      winapi._com_parse_exe(r"D:\Temp\wps-install\WPS Office\12.1.0.21541\office6\wps.exe /Automation")
+      == r"D:\Temp\wps-install\WPS Office\12.1.0.21541\office6\wps.exe"
+      and winapi._com_parse_exe(r"D:\Temp\wps-install\WPS Office\12.1.0.21541\office6\au.dll")
+      == r"D:\Temp\wps-install\WPS Office\12.1.0.21541\office6\au.dll"
+      and winapi._com_parse_exe(r'"C:\Program Files\Steam++\Steam++.exe" -ToastActivated')
+      == r"C:\Program Files\Steam++\Steam++.exe")
+_stale_com = {"guid": "{0D8B46EA-7D35-4921-B88C-7E2B1E2D80F0}", "field": "InprocServer32",
+              "path": r"D:\Temp\wps-install\WPS Office\gone.dll",
+              "exe": r"D:\Temp\wps-install\WPS Office\gone.dll", "hklm_exists": False, "hklm_path": ""}
+check("rules_com skips stale HKCU CLSID pointing to missing file (WPS leftover)",
+      _rules.rules_com({"com_hijack": [_stale_com]}, {}) == [])
+_cdir = os.path.join(ROOT, "comtest"); os.makedirs(_cdir, exist_ok=True)
+_cfp = os.path.join(_cdir, "comp.dll"); open(_cfp, "wb").write(b"MZ" + b"\0" * 62)
+_e_com = {"guid": "{11111111-2222-3333-4444-555555555555}", "field": "InprocServer32",
+          "path": _cfp, "exe": _cfp, "hklm_exists": False, "hklm_path": ""}
+_r_uns = _rules.rules_com({"com_hijack": [_e_com]}, {_cfp.lower(): {"kind": "unsigned"}})
+check("rules_com still flags unsigned existing dll in writable dir as critical",
+      len(_r_uns) == 1 and _r_uns[0]["level"] == "critical" and _r_uns[0]["score"] >= 90, _r_uns[:1])
+check("rules_com skips validly-signed HKCU CLSID (legit per-user registration)",
+      _rules.rules_com({"com_hijack": [_e_com]}, {_cfp.lower(): {"kind": "ok"}}) == [])
+_r_over = _rules.rules_com({"com_hijack": [dict(_e_com, hklm_exists=True, hklm_path=r"C:\Windows\System32\other.dll")]},
+                          {_cfp.lower(): {"kind": "ok"}})
+check("rules_com signed override of different HKLM target stays medium",
+      len(_r_over) == 1 and _r_over[0]["level"] == "medium", _r_over[:1])
+_tdir = os.path.join(ROOT, "tasktest"); os.makedirs(_tdir, exist_ok=True)
+_tfp = os.path.join(_tdir, "updater.exe"); open(_tfp, "wb").write(b"MZ" + b"\0" * 62)
+def _mk_t(p):
+    return {"tasks": [{"name": "VendorUpdater", "path": "\\", "state": "Ready", "hidden": False,
+                       "runlevel": "Limited", "userid": "u", "actions": [{"exec": p}], "triggers": []}]}
+_tids = lambda a, sc: [f["rule_id"] for it in _rules.rules_tasks(a, sc) for f in it["findings"]]
+check("T004 skips stale scheduled task whose target file is missing",
+      _tids(_mk_t(os.path.join(_tdir, "gone.exe")), {}) == [])
+check("T004 skips validly signed scheduled task target",
+      "T004" not in _tids(_mk_t(_tfp), {_tfp.lower(): {"kind": "ok"}}))
+check("T004 still flags unsigned existing target in writable dir",
+      "T004" in _tids(_mk_t(_tfp), {_tfp.lower(): {"kind": "unsigned"}}))
+check("persist com suspicious ignores stale missing exe",
+      persist._com_suspicious({"exe": r"D:\Temp\wps-install\gone.dll", "raw": r"D:\Temp\wps-install\gone.dll"}) is False)
+check("harden https_only switch exists with Edge+Chrome strict policies",
+      _byid.get("https_only") is not None and "强制 HTTPS" in _byid["https_only"]["name"]
+      and "force_enabled" in _byid["https_only"]["desc"]
+      and _hd.HTTPS_POLICY == [(_hd.POLICY_EDGE, "HttpsOnlyMode", "force_enabled"),
+                               (_hd.POLICY_EDGE, "HttpsUpgradesEnabled", 1),
+                               (_hd.POLICY_CHROME, "HttpsOnlyMode", "force_enabled")])
+_tk2 = r"Software\SilverFoxSentinelTestHttps_%d" % os.getpid()
+try:
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _tk2) as _k2:
+        winreg.SetValueEx(_k2, "HttpsOnlyMode", 0, winreg.REG_SZ, "allowed")
+    _snap2 = _hd._reg_snap(winreg.HKEY_CURRENT_USER, _tk2, "HttpsOnlyMode")
+    check("harden reg str write + snapshot restore (HttpsOnlyMode)",
+          _snap2["snap"].get("value") == "allowed"
+          and _hd._w_str(winreg.HKEY_CURRENT_USER, _tk2, "HttpsOnlyMode", "force_enabled")
+          and _hd._r_val(winreg.HKEY_CURRENT_USER, _tk2, "HttpsOnlyMode").get("value") == "force_enabled"
+          and _hd._reg_apply_snap(_snap2)
+          and _hd._r_val(winreg.HKEY_CURRENT_USER, _tk2, "HttpsOnlyMode").get("value") == "allowed")
+finally:
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _tk2)
+    except Exception:
+        pass
+check("harden https_only uses saved orig restore path", "https_only" in _hdsrc and "_https_snaps" in _hdsrc and "_https_on_ok" in _hdsrc)
 
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)

@@ -1722,7 +1722,22 @@ def rules_tasks(art: dict, sig_cache: dict | None = None) -> list[dict]:
         #    score = 85 + 0.35*78 = 112 → 截断成 100，把"中等置信度"
         #    顶成了"严重 100 分"。同一事实只应计一次分。
         _is_high_priv = t.get("runlevel", "").lower() in ("highest", "highestavailable")
-        if (hit and not _is_high_priv
+        # 误报控制（v2027.1.2.12）：命中非常规目录时再看目标文件本身 ——
+        #   · 文件不存在：软件卸载/移动后的残留任务（如 WPS 从 D:\Temp\wps-install 卸载后），无法执行，跳过；
+        #   · 文件带有效数字签名：正规软件的自定义/临时安装目录，不按木马持久化报。
+        _t_exists = False
+        _t_signed_ok = False
+        if hit:
+            for e in execs:
+                if not nonstandard_target(e):
+                    continue
+                _p = os.path.expandvars(str(e).strip().strip('"'))
+                if os.path.isfile(_p):
+                    _t_exists = True
+                    if path_sig_kind(_p, sig_cache) == "ok":
+                        _t_signed_ok = True
+                break
+        if (hit and _t_exists and not _t_signed_ok and not _is_high_priv
                 and not any(f["rule_id"] in ("T001", "T002", "T003") for f in fs)):
             fs.append(finding(
                 "T004", "计划任务执行目标位于非常规目录", "high", 78, "task",
@@ -2843,9 +2858,14 @@ def rules_com(art: dict, sig_cache: dict | None = None) -> list[dict]:
         exe = str(e.get("exe") or "")
         if not exe:
             continue
-        if exe.lower().startswith(("http://", "https://")):
+        is_url = exe.lower().startswith(("http://", "https://"))
+        if is_url:
             kind = "untrusted"
         else:
+            # 指向不存在的文件 = 软件卸载/移动后的残留注册（如 WPS 卸载后留下的 HKCU CLSID）。
+            # 文件都不存在，系统加载该 COM 组件时什么也不会执行，不能按「劫持」报。
+            if not os.path.isfile(exe):
+                continue
             kind = path_sig_kind(exe, sig_cache)
         strong = in_dirs(exe, iocs.WRITABLE_DIRS_STRONG)
         weak = in_dirs(exe, iocs.WRITABLE_DIRS)
@@ -2863,16 +2883,24 @@ def rules_com(art: dict, sig_cache: dict | None = None) -> list[dict]:
         if same_as_hklm and not strong:
             continue
         overrides = bool(hklm and not same_as_hklm)
-        if strong or exe.lower().startswith(("http://", "https://")):
+        if is_url:
+            sev, w = "critical", 94
+            title = f"COM 劫持：HKCU CLSID 指向远程脚本（{base}）"
+        elif kind == "ok":
+            # 有效数字签名的组件走 HKCU 注册：正规软件的每用户安装/自注册（WPS、Office、浏览器扩展等），
+            # 只有当它覆盖了 HKLM 里指向另一个文件的同名 CLSID 时才算可疑，且只给中等分。
+            if not overrides:
+                continue
+            sev, w = "medium", 48
+            title = f"HKCU CLSID 覆盖系统组件（已签名的不同文件）：{base}"
+        elif strong:
             sev, w = "critical", 94
             title = f"COM 劫持：HKCU CLSID 指向公共可写目录（{base}）"
         elif weak and kind in UNTRUSTED_KINDS:
             sev, w = ("critical", 90) if overrides else ("high", 84)
             title = f"COM 劫持：HKCU CLSID 指向未签名组件（{base}）"
         elif hklm and weak and overrides:
-            if kind == "ok":
-                sev, w = "medium", 48
-            elif kind in ("unknown", ""):
+            if kind in ("unknown", ""):
                 sev, w = "high", 72
             else:
                 sev, w = "high", 84

@@ -1049,18 +1049,28 @@ def get_startup_files() -> list[dict]:
 # ---------------------------------------------------------------- COM 劫持扫描
 
 def _com_parse_exe(val: str) -> str:
-    """从 LocalServer32 / InprocServer32 的命令行值里取出可执行文件/DLL 路径。"""
+    """从 LocalServer32 / InprocServer32 的命令行值里取出可执行文件/DLL 路径。
+
+    ⚠️ 未加引号且路径含空格的写法很常见（如 `D:\\Temp\\wps-install\\WPS Office\\...\\wps.exe /Automation`）。
+    旧正则 `[^ ]+?` 遇空格就截断，解析成 `D:\\Temp\\wps-install\\WPS`（既不是真实文件，
+    又误命中 `\\Temp` 强信号目录并因签名 unknown 被报成「COM 劫持 严重 94」）。
+    改为匹配到第一个可执行扩展名为止，扩展名后只允许空白 / 逗号 / 字符串结束。
+    """
     s = os.path.expandvars((val or "").strip())
     if not s:
         return ""
     if s.startswith('"'):
         end = s.find('"', 1)
         return s[1:end] if end > 0 else s.strip('"')
-    m = re.match(r'^([A-Za-z]:\\[^ ]+?\.(?:exe|dll|ocx|scr|com|cpl))(?:[\s,]|$)', s, re.I)
-    if m:
-        return m.group(1)
     if s.lower().startswith(("http://", "https://")):
         return s
+    # 路径（盘符或 UNC）未加引号、可能含空格，后面可能带命令行参数
+    m = re.match(r'^((?:[A-Za-z]:\\|\\\\|%)[^"<>|]*?\.(?:exe|dll|ocx|scr|com|cpl))(?=$|[\s,])', s, re.I)
+    if m:
+        return m.group(1).strip()
+    m = re.match(r'^(.+?\.(?:exe|dll|ocx|scr|com|cpl))(?=$|[\s,])', s, re.I)
+    if m:
+        return m.group(1).strip()
     return s.split()[0] if s.split() else ""
 
 

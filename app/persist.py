@@ -422,6 +422,9 @@ def collect_snapshot(include_wmi: bool = True, include_bits: bool = True,
             exe = str(x.get("exe") or "")
             if not guid or not exe:
                 continue
+            # 指向不存在文件的残留注册（卸载后遗留）不进入持久化快照，避免基线/差异刷屏
+            if not exe.lower().startswith(("http://", "https://")) and not os.path.isfile(exe):
+                continue
             key = f"{guid}|{field}"
             raw = str(x.get("path") or "")[:400]
             com[key] = {"exe": exe, "raw": raw, "path": raw,
@@ -484,6 +487,9 @@ def _com_suspicious(info: dict) -> bool:
     """COM 劫持条目是否指向可写位置或脚本宿主解释器（避免把路径空格解析残缺误判为高危）。"""
     raw = str((info or {}).get("raw") or (info or {}).get("path") or (info or {}).get("exe") or "")
     exe = str((info or {}).get("exe") or "")
+    # 文件已不存在的残留注册（软件卸载后遗留的 HKCU CLSID）无法被加载执行，不算可疑
+    if exe and not exe.lower().startswith(("http://", "https://")) and not os.path.isfile(exe):
+        return False
     low = raw.lower()
     if any(m in low for m in WRITABLE_MARKERS):
         return True
@@ -839,12 +845,15 @@ def diff_snapshots(prev: dict | None, cur: dict) -> list[dict]:
                           f"{k} Debugger={v}"))
     # 5. COM
     pc, cc = prev.get("com") or {}, cur.get("com") or {}
+    # 只比较注册表原始值 raw：解析器改进（例如修正含空格路径）不应被当成「COM 变化」告警
+    def _com_sig(x):
+        return str((x or {}).get("raw") or (x or {}).get("path") or (x or {}).get("exe") or "")
     for k, v in cc.items():
-        if k not in pc or pc.get(k) != v:
-            raw = str((v or {}).get("raw") or (v or {}).get("path") or (v or {}).get("exe") or "")
+        if k not in pc or _com_sig(pc.get(k)) != _com_sig(v):
+            raw = _com_sig(v)
             lvl = "high" if _com_suspicious(v) else "medium"
             out.append(_f("PS005", lvl, "HKCU COM 劫持新增/变化",
-                          f"{k} → {raw}（原 {pc.get(k)}）"))
+                          f"{k} → {raw}（原 {_com_sig(pc.get(k))}）"))
     # 6. Startup
     ps, cs = set(prev.get("startup") or []), set(cur.get("startup") or [])
     for fp in sorted(cs - ps):
