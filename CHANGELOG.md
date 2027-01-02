@@ -24,6 +24,7 @@
   - 命中服务：「拒绝：ESurfingSvr.exe（PID x）是 Windows 服务「ESurfingSvr」的进程（服务会话 0），结束进程接口不直接结束服务；请在「启动与登录项」里禁用它的自启，或用管理员命令 `sc stop ESurfingSvr` / services.msc 停止服务」；
   - 服务名查不到时也说明是服务会话 0 进程并给出同样处理建议；其他登录会话单独提示。
 - 说明：进程被标「中危 52」来自 P032（发现 2 个线程起始地址在私有 RWX 可执行内存，属注入启发式）+ 该程序签名证书已过期（校验异常 unknown）；它是 `C:\Program Files (x86)\Chinatelecom_GDPortal\ESurfingSvr.exe`（中数通信息有限公司 / 中国电信体系），是否保留由用户决定。本工具「启动与登录项」里对服务的禁用是 `sc config start= disabled`（只禁自启），要立刻停掉正在运行的实例需 `sc stop` 或重启。
+- live 验收（v2027.1.2.13）：本机 PID 5292 调用 `/api/kill` 返回 HTTP 403 与提示「拒绝：ESurfingSvr.exe（PID 5292）是 Windows 服务「ESurfingSvr」的进程（服务会话 0），结束进程接口不直接结束服务；请在「启动与登录项」里禁用它的自启，或用管理员命令 sc stop ESurfingSvr / services.msc 停止服务」；随后核对服务进程仍在运行，live 版本 2027.1.2.13、integrity ok 82、告警 0。
 
 ## v2027.1.2.12（2027-01-02，当天第 12 次上传）
 
