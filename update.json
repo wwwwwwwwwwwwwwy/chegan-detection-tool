@@ -217,8 +217,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "c487a60b61d8225f8d26aecaa1f20591a3a563ada2b6860a7745bf49115db706",
-      "size": 275637
+      "sha256": "fdafdac4e4e90f59d8e40ddd6373a2d5a1a5a58151fb4424aee19817218b5af1",
+      "size": 279290
     },
     {
       "path": "app/settings.py",
@@ -262,8 +262,13 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "1768cd8366d69614de2b897d57a0e081edfab3977ed51028fe80068736581bf5",
+      "sha256": "22d41b23b31169fa930fb5c46e36c7ea21e8a010635e47ff4829dafe6a7bd401",
       "size": 2413
+    },
+    {
+      "path": "app/vmlab.py",
+      "sha256": "8e0f51f140224e2518ed1941c811672035c5c0427506545a227c027aa11bf71d",
+      "size": 32582
     },
     {
       "path": "app/watch.py",
@@ -272,8 +277,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "08ee36a892469fa9a17adfb34f7e46f80f9829a3f25d403a7a32f20e3a51d78d",
-      "size": 146465
+      "sha256": "9600ae163eb542a520d0f3855b6413a16e9d61cfefa5a8e6bb99badf892cbc83",
+      "size": 146662
     },
     {
       "path": "app/web/apple-ui.css",
@@ -312,13 +317,13 @@
     },
     {
       "path": "app/web/guardpages.css",
-      "sha256": "8c3b0842b5bbbd3a77f85a5280ee0e00234bd8fc48149b2d919076468391d230",
-      "size": 21371
+      "sha256": "1cd4e1387ad4ad3f4c113e87ddbd58b6eb72704ce7daec2eef8406b99f13f2f0",
+      "size": 25214
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "b07d44ba4c9b263e0b483fe32e5ed4c8a6ca0fd59eec312d581ae6a3fb6ca03a",
-      "size": 64588
+      "sha256": "54d9e8b0e161abb78c4ef3dc940344ce04966dec22e1e4afb18525a56191d771",
+      "size": 74282
     },
     {
       "path": "app/web/icon-motion.js",
@@ -327,8 +332,8 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "106aec919c0a6f4fdc93bb250a534e89c615926ebfd4a5892b37c2313ef67df5",
-      "size": 38874
+      "sha256": "dc43079f379d700b7e4f744b6bc2830f7df8e629716636bf0eae45364503dec8",
+      "size": 40440
     },
     {
       "path": "app/web/style.css",
@@ -378,10 +383,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修复安全加固页开关交互：点击开关确认后，接口处理约 12–14 秒内界面原先不刷新、复选框保持勾选却不代表已写入；现在修改中会显示「正在修改并重新检查，请稍候…（约 10 秒）」，所有开关禁用，接口返回后按系统真实状态重绘。",
-  "published_at": "2027-01-02T11:29:14Z",
+  "notes": "新增「诱捕沙箱」：VirtualBox 多层虚拟机隔离诱捕分析（1 台诱饵机 + 1–3 台分析机，全部只连 VirtualBox 内部网络 sflab，不与真实网络连通）。诱饵机模拟暴露弱口令的内网文件服务器（80/8080/8081），分析机自动从诱饵机下载无害测试载荷到 /tmp/drop 并释放进程、回连诱捕机；分析机内 shell 探针把落地文件 / 新进程 / 外联 / 回连事件经串口回报主机，写入告警时间线（tag 虚拟机诱捕）。页面可看环境检测、拓扑、阶段、事件流与各 VM 串口尾部；可一键启动/停止并退出全部虚拟机。说明：本版客机为 Alpine 内存 Linux，默认仅无害测试脚本；真实 Windows 木马需另备 Windows 镜像与探针。",
+  "published_at": "2027-01-02T11:55:25Z",
   "schema": 1,
-  "sig_v2": "EAL9Q7DzVykXrvd7kIgfNMW+gUPmNLNrJQxwSupM00PEtmKIkVsroctMYzbF2CbOjU5A9y5bvULw2bJV8r/0Ag==",
-  "tag": "v2027.1.4.4",
-  "version": "2027.1.4.4"
+  "sig_v2": "AITRQzYNYn/cim1zk/joozFcsfayiLPWXL8Jbq4nxlf4Fx4y/doA3Jej/oX/1drfBh/LKTiWX7lsi4FilzDeAQ==",
+  "tag": "v2027.1.5.1",
+  "version": "2027.1.5.1"
 }

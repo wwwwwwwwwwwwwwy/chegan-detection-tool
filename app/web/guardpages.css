@@ -284,6 +284,48 @@ html[data-theme="dark"] .bl-item[data-st="warn"] { border-color: rgba(255, 163, 
 .su-trustbtn:disabled { opacity: .5; cursor: default; text-decoration: none; }
 .su-trustbtn:focus-visible { outline: 2px solid var(--ui-accent-soft); outline-offset: 2px; border-radius: 4px; }
 
+/* ---------------- 诱捕沙箱（v2027.1.5.1） ---------------- */
+body[data-tab="vmlab"] #kpis, body[data-tab="vmlab"] #healthPill { display: none !important; }
+.vl-env { border: 1px solid var(--ui-border, rgba(128,128,128,.25)); border-radius: 12px; background: var(--ui-panel-2, rgba(128,128,128,.05)); padding: 10px 12px; font-size: 12.5px; line-height: 1.6; }
+.vl-env-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.vl-issue { margin-top: 6px; color: var(--crit, #d12b2b); font-size: 12px; overflow-wrap: anywhere; }
+.vl-issue-inline { color: var(--crit, #d12b2b); font-size: 12px; }
+.vl-topo { margin-top: 10px; }
+.vl-topo-empty { font-size: 12.5px; color: var(--ui-dim, inherit); padding: 8px 2px; }
+.vl-chain { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.vl-node { width: 176px; border: 1px solid var(--ui-border, rgba(128,128,128,.25)); border-radius: 12px; padding: 9px 11px; background: var(--ui-panel-2, rgba(128,128,128,.05)); position: relative; }
+.vl-node.decoy { border-color: rgba(230,150,20,.55); }
+.vl-node.online { box-shadow: inset 3px 0 0 var(--ok, #248a3d); }
+.vl-node-role { font-size: 12px; font-weight: 700; }
+.vl-node-name { font-size: 11.5px; color: var(--ui-text-2, inherit); margin-top: 2px; }
+.vl-node-ip { font-size: 12.5px; margin-top: 2px; }
+.vl-node-st { font-size: 11.5px; color: var(--ok, #248a3d); margin-top: 3px; }
+.vl-link { flex: 1 1 160px; min-width: 140px; text-align: center; font-size: 11.5px; color: var(--ui-dim, inherit); line-height: 1.5; }
+.vl-link b { display: block; color: var(--ui-text, inherit); font-size: 12px; }
+.vl-link i { display: block; font-style: normal; font-size: 20px; color: var(--ui-dim, inherit); }
+.vl-analyses { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.vl-an { display: flex; flex-direction: column; gap: 4px; }
+.vl-node-sub { font-size: 11px; color: var(--ui-dim, inherit); max-width: 176px; line-height: 1.45; }
+.vl-ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.vl-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.vl-phase { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+.vl-cards { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; }
+.vl-card { border: 1px solid var(--ui-border, rgba(128,128,128,.25)); border-radius: 12px; background: var(--ui-panel-2, rgba(128,128,128,.05)); padding: 10px 12px; min-width: 0; }
+.vl-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; padding-bottom: 6px; border-bottom: 1px solid rgba(128,128,128,.16); margin-bottom: 6px; }
+.vl-card-head span { font-size: 11.5px; color: var(--ui-dim, inherit); }
+.vl-events { max-height: 460px; overflow: auto; }
+.vl-ev { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 2px; border-bottom: 1px dashed rgba(128,128,128,.14); font-size: 12.5px; line-height: 1.5; }
+.vl-ev time { color: var(--ui-dim, inherit); font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+.vl-ev-ty { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(128,128,128,.14); }
+.vl-ev b { font-weight: 600; }
+.vl-ev span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.vl-logs { max-height: 460px; overflow: auto; }
+.vl-log { margin-top: 6px; font-size: 12px; }
+.vl-log summary { cursor: pointer; padding: 3px 2px; }
+.vl-log pre { max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; padding: 7px 9px; border-radius: 8px; background: rgba(128,128,128,.09); margin: 4px 0 0; }
+.vl-note { margin-top: 10px; }
+@media (max-width: 1100px) { .vl-cards { grid-template-columns: 1fr; } }
+
 /* ---------------- 安全加固开关（v2027.1.4.1） ---------------- */
 .hd-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .hd-sum { font-size: 13px; line-height: 1.6; flex: 1 1 380px; overflow-wrap: anywhere; }

@@ -935,6 +935,110 @@
   }
 
   /* ============================================================
+     二点七、诱捕沙箱（多层虚拟机诱捕分析，v2027.1.5.1）
+     ============================================================ */
+  const VL = { data: null, loading: false, last: 0, err: '' };
+  const VL_PHASE = { idle: '空闲（未运行）', starting: '正在启动虚拟机…', running: '运行中 · 观察事件', done: '本轮已完成（虚拟机保持运行，可停止）', stopping: '正在停止…', error: '出错' };
+  const VL_SEV = { high: ['bad', '高危'], medium: ['warn', '注意'], info: ['', '信息'] };
+
+  async function vlLoad(force) {
+    if (VL.loading) return;
+    VL.loading = true;
+    try {
+      const r = await fetch('/api/vmlab/status').then((x) => x.json());
+      if (r && r.ok) { VL.data = r; VL.err = ''; vlRender(); }
+      else if (r && r.msg) { VL.err = r.msg; vlRender(); }
+    } catch (e) { VL.err = TX('读取诱捕沙箱状态失败', '读取状态失败'); }
+    VL.loading = false;
+  }
+
+  function vlRender() {
+    const env = q('#vlEnv'), topo = q('#vlTopo'), ev = q('#vlEvents'), counts = q('#vlCounts'), logs = q('#vlLogs'), note = q('#vlNote'), ph = q('#vlPhase');
+    const d = VL.data;
+    if (!d) { if (env) env.textContent = VL.err || TX('正在读取诱捕沙箱状态…', '读取状态…'); return; }
+    const e = d.env || {};
+    if (env) {
+      env.innerHTML = `<div class="vl-env-row"><span class="tag ${e.ready ? 'ok' : 'bad'}">${esc(e.ready ? TX('环境就绪', '环境就绪') : TX('环境未就绪', '环境未就绪'))}</span>` +
+        `<span>VirtualBox：${esc(e.version || TX('未检测到', '缺失'))}</span>` +
+        `<span>镜像：${esc(e.iso_ok ? (TX('Alpine 虚拟镜像已就绪（', 'ISO 就绪（') + Math.round((e.iso_size || 0) / 1048576) + ' MB）') : TX('缺少 Alpine 镜像', '缺少 ISO'))}</span>` +
+        `<span>隔离网络：intnet ${esc(e.intnet || 'sflab')}</span></div>` +
+        ((e.issues || []).length ? `<div class="vl-issue">${esc(TX('需要先处理：', '问题：') + e.issues.join('；'))}</div>` : '');
+    }
+    if (ph) {
+      const p = d.phase || 'idle';
+      ph.innerHTML = `<span class="tag ${p === 'error' ? 'bad' : p === 'done' ? 'ok' : p === 'idle' ? 'dim' : 'warn'}">${esc(VL_PHASE[p] || p)}</span>` +
+        (d.error ? ` <span class="vl-issue-inline">${esc(d.error)}</span>` : '') +
+        (d.run_id ? ` <span class="wsub">run ${esc(d.run_id)}</span>` : '');
+    }
+    if (topo) {
+      const nodes = (d.nodes && d.nodes.length) ? d.nodes : [];
+      const decoy = nodes.find((n) => n.role === 'decoy');
+      const analyses = nodes.filter((n) => n.role === 'analysis');
+      const nodeBox = (n, cls) => `<div class="vl-node ${cls} ${n && n.state === 'online' ? 'online' : ''}">` +
+        `<div class="vl-node-role">${esc(n ? n.label : '未启动')}</div>` +
+        `<div class="vl-node-name mono">${esc(n ? n.name : '—')}</div>` +
+        `<div class="vl-node-ip mono">${esc(n ? n.ip : '')}</div>` +
+        `<div class="vl-node-st">${esc(n ? (n.state === 'online' ? TX('运行中', '在线') : n.state) : '')}</div></div>`;
+      if (!nodes.length) {
+        topo.innerHTML = `<div class="vl-topo-empty">${esc(TX('尚未启动。点击「启动诱捕链路」后，会创建/启动 1 台诱饵虚拟机 + 所选数量的分析虚拟机（全部在 VirtualBox 隔离内网 sflab 中）。', '尚未启动；点击启动创建诱饵 VM + N 台分析 VM（intnet sflab）。'))}</div>`;
+      } else {
+        topo.innerHTML = `<div class="vl-chain">` + nodeBox(decoy, 'decoy') +
+          `<div class="vl-link"><b>内部网络 ${esc(e.intnet || 'sflab')}（隔离）</b><span>8080 测试载荷 / 8081 回连收集</span><i>→</i></div>` +
+          `<div class="vl-analyses">` + analyses.map((n) => `<div class="vl-an">` + nodeBox(n, 'analysis') + `<div class="vl-node-sub">串口 ${esc(String(n.serial_port || '—'))} · 探针监控 /tmp/drop /proc</div></div>`).join('') + `</div></div>`;
+      }
+    }
+    if (ev) {
+      const evs = d.events || [];
+      if (!evs.length) ev.innerHTML = `<div class="wnone">${esc(TX('暂无事件。', '暂无事件。'))}</div>`;
+      else ev.innerHTML = evs.map((x) => {
+        const sv = VL_SEV[x.severity] || VL_SEV.info;
+        const ty = x.type === 'file' ? '落地' : x.type === 'proc' ? '进程' : x.type === 'net' ? '外联' : x.type === 'bait_hit' ? '诱饵命中' : x.type === 'agent_ready' ? '探针' : '心跳';
+        return `<div class="vl-ev ${esc(x.severity || 'info')}"><time>${esc(x.time || '')}</time><span class="tag ${sv[0]}">${esc(sv[1])}</span>` +
+          `<span class="vl-ev-ty">${esc(ty)}</span><b>${esc(x.node || '')}</b><span>${esc(x.summary || '')}</span></div>`;
+      }).join('');
+    }
+    if (counts) {
+      const c = d.event_counts || {};
+      counts.textContent = `落地 ${c.file || 0} · 进程 ${c.proc || 0} · 外联 ${c.net || 0} · 诱饵命中 ${c.bait_hit || 0}`;
+    }
+    if (logs) {
+      const nodes = d.nodes || [];
+      if (!nodes.length) logs.innerHTML = `<div class="wnone">${esc(TX('启动后可查看各虚拟机串口输出。', '启动后显示串口尾部。'))}</div>`;
+      else logs.innerHTML = nodes.map((n) => `<details class="vl-log"><summary><b>${esc(n.label)}</b> <span class="mono">${esc(n.name)}</span> <span class="wsub">${esc(n.state || '')}</span></summary><pre>${esc((n.tail || '').slice(-1400) || '（暂无输出）')}</pre></details>`).join('');
+    }
+    if (note) note.innerHTML = `<div class="hd-virtnote">${(d.notes || []).map((x) => '· ' + esc(x)).join('<br>')}<br>· ${esc(TX('边界：探针只轮询进程/文件/连接，不做内核钩子；默认仅跑无害测试脚本（Alpine 内存机、无真实恶意代码）。真实 Windows 木马需要另行准备 Windows 镜像与兼容探针；反虚拟机样本可能逃逸。', '边界：用户态轮询探针；默认无害测试脚本；Windows 真实样本需 Windows 镜像，反虚拟机样本可能逃逸。'))}</div>`;
+    const btnStart = q('#vlStart'), btnStop = q('#vlStop'), sel = q('#vlCount');
+    const busy = ['starting', 'running', 'stopping'].includes(d.phase);
+    if (btnStart) btnStart.disabled = !e.ready || busy;
+    if (btnStop) btnStop.disabled = !['starting', 'running', 'done', 'error'].includes(d.phase);
+    if (sel) { sel.disabled = busy; if (document.activeElement !== sel) sel.value = String(d.analysis_count || 2); }
+  }
+
+  async function vlAction(kind) {
+    if (kind === 'start') {
+      const n = Number((q('#vlCount') || {}).value || 2);
+      const okb = await confirmBox({
+        title: TX('启动多层虚拟机诱捕链路？', '启动虚拟机诱捕链路？'),
+        body: `<p>${esc(TX('将在 VirtualBox 中启动 1 台诱饵虚拟机 + ', '将启动 1 台诱饵 VM + '))}${n}${esc(TX(' 台分析虚拟机（各自 512MB 内存），全部只连接 VirtualBox 内部网络 sflab，不与真实局域网/外网连通。', ' 台分析 VM（各 512MB），仅连 intnet sflab。'))}</p><p class="wsub">${esc(TX('默认运行无害测试脚本：分析机从诱饵机下载脚本 → 写入 /tmp/drop 并启动一个 sleep 进程 → 回连诱饵机；探针把事件回报主机并进入告警时间线。', '默认无害测试脚本；事件回传并写入告警时间线。'))}</p><p class="wsub">${esc(TX('启动约需 30–60 秒；期间会占用 CPU。启动后请等本轮完成，再点停止。', '启动约 30–60 秒，期间占用 CPU。'))}</p>`,
+        okText: TX('启动', '启动'), danger: false,
+      });
+      if (!okb) return;
+      try {
+        const r = await api('/api/vmlab/start', { analysis: n });
+        toast((r && r.msg) || (r && r.ok ? TX('已开始', '已开始') : TX('启动失败', '启动失败')), r && r.ok ? 'ok' : 'err');
+      } catch (e) { toast(TX('启动请求失败', '启动请求失败'), 'err'); }
+    } else {
+      const okb = await confirmBox({ title: TX('停止并退出全部诱捕虚拟机？', '停止全部诱捕虚拟机？'), body: `<p>${esc(TX('会强制关闭 sf-decoy / sf-analysis-* 虚拟机并断开串口；Alpine 是内存系统，运行状态随之清除。', '关闭实验 VM 并清除内存运行状态。'))}</p>`, okText: TX('停止', '停止'), danger: true });
+      if (!okb) return;
+      try {
+        const r = await api('/api/vmlab/stop', {});
+        toast((r && r.msg) || (r && r.ok ? TX('已停止', '已停止') : TX('停止失败', '停止失败')), r && r.ok ? 'ok' : 'err');
+      } catch (e) { toast(TX('停止请求失败', '停止请求失败'), 'err'); }
+    }
+    VL.last = 0; await vlLoad(true);
+  }
+
+  /* ============================================================
      三、标题 / 语言 / 页签联动
      ============================================================ */
   function guardMeta() {
@@ -947,12 +1051,16 @@
     PAGE_META.harden = isPlain()
       ? ['安全加固', '网络连接安全开关：想开就开，改了还能一键恢复原样']
       : ['安全加固', '网络连接安全加固开关（防火墙/协议/DoH/虚拟化安全）；保存原值，可一键恢复'];
-    const tb = q('.tab[data-tab="baseline"]'), ts = q('.tab[data-tab="startup"]'), th = q('.tab[data-tab="harden"]');
+    PAGE_META.vmlab = isPlain()
+      ? ['诱捕沙箱', '多层虚拟机隔离诱捕：诱饵机故意露破绽 → 分析机下载并释放进程 → 主机检测告警']
+      : ['诱捕沙箱', 'VirtualBox 隔离内网多层虚拟机诱捕分析（诱饵机 + 1–3 台分析机），串口探针事件入告警'];
+    const tb = q('.tab[data-tab="baseline"]'), ts = q('.tab[data-tab="startup"]'), th = q('.tab[data-tab="harden"]'), tv = q('.tab[data-tab="vmlab"]');
     if (tb) tb.title = isPlain() ? '一键体检' : '安全基线体检与修复';
     if (ts) ts.title = isPlain() ? '开机自启管理' : '启动与登录项';
     if (th) th.title = isPlain() ? '安全加固' : '安全加固开关';
+    if (tv) tv.title = isPlain() ? '诱捕沙箱' : '诱捕沙箱（多层虚拟机）';
     const cur = activeTab();
-    if (cur === 'baseline' || cur === 'startup' || cur === 'harden') {
+    if (cur === 'baseline' || cur === 'startup' || cur === 'harden' || cur === 'vmlab') {
       try { setPageMeta(cur); } catch (e) { /* 忽略 */ }
     }
   }
@@ -972,6 +1080,7 @@
         try { blRender(); } catch (e) { /* 忽略 */ }
         try { suRender(); } catch (e) { /* 忽略 */ }
         try { HD.sig = ''; hdRender(); } catch (e) { /* 忽略 */ }
+        try { vlRender(); } catch (e) { /* 忽略 */ }
       };
     } catch (e) { /* 忽略 */ }
 
@@ -988,6 +1097,12 @@
           }
         } catch (e) { /* 忽略 */ }
         try { ngRender(); } catch (e) { /* 忽略 */ }
+        try {
+          if (activeTab() === 'vmlab' && !VL.loading && Date.now() - (VL.last || 0) > 1600) {
+            VL.last = Date.now();
+            vlLoad();
+          }
+        } catch (e) { /* 忽略 */ }
         return r;
       };
     }
@@ -1026,6 +1141,8 @@
       }
       if (e.target.closest('#hdAllOn')) { e.preventDefault(); hdBulk('all'); return; }
       if (e.target.closest('#hdRestore')) { e.preventDefault(); hdBulk('restore'); return; }
+      if (e.target.closest('#vlStart')) { e.preventDefault(); vlAction('start'); return; }
+      if (e.target.closest('#vlStop')) { e.preventDefault(); vlAction('stop'); return; }
       const t = e.target.closest('.tab[data-tab]');
       if (!t) return;
       const tab = t.dataset.tab || '';
@@ -1037,6 +1154,11 @@
       if (tab === 'harden') {
         try { setPageMeta('harden'); } catch (err) { /* 忽略 */ }
         if (!HD.data) hdLoad(false); else { HD.sig = ''; hdRender(); }
+      }
+      if (tab === 'vmlab') {
+        try { setPageMeta('vmlab'); } catch (err) { /* 忽略 */ }
+        VL.last = 0;
+        vlLoad(true);
       }
       if (tab === 'baseline') {
         if (!BL.res || !BL.res.items || !BL.res.items.length) blLoadStatus();

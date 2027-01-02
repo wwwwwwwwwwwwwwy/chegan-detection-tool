@@ -15,6 +15,7 @@ const PAGE_META = {
   rules: ['规则与 IOC', '检测规则、特征库与安全状态'],
   ransom: ['勒索解密', '丢进被加密的文件或勒索信，识别家族并找官方解密工具'],
   harden: ['安全加固', '网络连接安全开关：防火墙、协议、加密 DNS、虚拟化安全；改了可一键恢复'],
+  vmlab: ['诱捕沙箱', '多层虚拟机隔离诱捕：诱饵机故意露破绽 → 分析机下载并释放进程 → 主机检测告警'],
 };
 function setPageMeta(tab) {
   const m = PAGE_META[tab];
@@ -65,7 +66,7 @@ const LANGS = {
 
     tab_proc: '进程监控', tab_net: '网络监控', tab_art: '系统痕迹',
     tab_alert: '告警时间线', tab_rules: '规则与 IOC', tab_ransom: '勒索解密',
-    tab_baseline: '一键体检', tab_startup: '启动与登录项', tab_harden: '网络加固',
+    tab_baseline: '一键体检', tab_startup: '启动与登录项', tab_harden: '网络加固', tab_vmlab: '诱捕沙箱',
     su_ph: '搜索名称、命令、路径或发布者…',
     su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
     su_k_service: '自动服务', su_k_other: '其他登录点',
@@ -273,7 +274,7 @@ const LANGS = {
 
     tab_proc: '运行中的程序', tab_net: '联网行为', tab_art: '系统里留下的东西',
     tab_alert: '发现的问题', tab_rules: '检查规则与特征库', tab_ransom: '勒索解密',
-    tab_baseline: '一键体检', tab_startup: '开机自启管理', tab_harden: '安全加固',
+    tab_baseline: '一键体检', tab_startup: '开机自启管理', tab_harden: '安全加固', tab_vmlab: '诱捕沙箱',
     su_ph: '搜索名称 / 命令 / 路径 / 发布者…',
     su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
     su_k_service: '自动服务', su_k_other: '其他登录点',

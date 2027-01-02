@@ -78,6 +78,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.4 8 9 4.8-1.6 8-4.5 8-9V6l-8-3z"/><path d="M9 12h6M12 9v6"/></svg>
       <span data-t="tab_harden">安全加固</span>
     </button>
+    <button class="tab" data-tab="vmlab" title="诱捕沙箱">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19h19"/><path d="M9 9.5l2 2-2 2M13 13.5h3"/></svg>
+      <span data-t="tab_vmlab">诱捕沙箱</span>
+    </button>
     <button class="tab" data-tab="alert" title="告警时间线">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8z"/><path d="M10 20h4"/></svg>
       <span data-t="tab_alert">告警时间线</span> <em id="tabAlertCount"></em>
@@ -154,6 +158,35 @@
     </div>
     <div class="hd-grid" id="hdRoot"></div>
     <div class="hd-foot" id="hdFoot"></div>
+  </section>
+
+  <!-- ===================== 诱捕沙箱（v2027.1.5.1） ===================== -->
+  <section class="panel tabpane" id="pane-vmlab">
+    <div class="vl-env" id="vlEnv">正在检查虚拟化环境…</div>
+    <div class="vl-topo" id="vlTopo"></div>
+    <div class="vl-ctl">
+      <label class="vl-inline">分析机数量
+        <select id="vlCount" class="set-time" aria-label="分析机数量">
+          <option value="1">1 台</option>
+          <option value="2" selected>2 台</option>
+          <option value="3">3 台</option>
+        </select>
+      </label>
+      <button class="btn primary" id="vlStart" type="button">启动诱捕链路</button>
+      <button class="btn danger" id="vlStop" type="button">停止并退出虚拟机</button>
+      <span class="vl-phase" id="vlPhase"></span>
+    </div>
+    <div class="vl-cards">
+      <div class="vl-card">
+        <div class="vl-card-head"><b>事件流（诱捕链路）</b><span id="vlCounts"></span></div>
+        <div class="vl-events" id="vlEvents"></div>
+      </div>
+      <div class="vl-card">
+        <div class="vl-card-head"><b>虚拟机串口日志（尾部）</b></div>
+        <div class="vl-logs" id="vlLogs"></div>
+      </div>
+    </div>
+    <div class="vl-note" id="vlNote"></div>
   </section>
 
   <!-- ===================== 进程监控 ===================== -->

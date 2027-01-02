@@ -1207,6 +1207,46 @@ _fjs2 = open(os.path.join(DEV, "app", "web", "features.js"), encoding="utf-8", e
 check("UI alerts and quarantine carry one-click report buttons",
       'data-rkind="alert"' in _appjs3 and 'data-rkind="cur"' in _appjs3 and 'data-rkind="quarantine"' in _fjs2)
 
+# ---------------- v2027.1.5.1 多层虚拟机诱捕沙箱（VirtualBox + Alpine） ----------------
+print("== multi-VM decoy lab (VirtualBox + Alpine, v2027.1.5.1) ==")
+import vmlab as _vl
+_e = _vl.parse_event_line("noise VMLAB_EVT {\"node\":\"sf-analysis-1\",\"type\":\"proc\",\"pid\":123,\"ppid\":1,\"comm\":\"sh\",\"exe\":\"/bin/busybox\",\"cmd\":\"sh /tmp/drop/payload.sh\"}", role="analysis")
+check("vmlab parse proc event", _e and _e["type"] == "proc" and _e["pid"] == 123 and _e["role"] == "analysis", _e)
+_f = _vl.parse_event_line("VMLAB_EVT {\"node\":\"sf-analysis-2\",\"type\":\"file\",\"name\":\"payload.sh\",\"size\":418}", role="analysis")
+check("vmlab parse file event", _f and _f["type"] == "file" and _f["name"] == "payload.sh")
+_h = _vl.parse_event_line("VMLAB_HIT GET /checkin?node=sf-analysis-1&pid=123 HTTP/1.1", role="decoy")
+check("vmlab parse bait HTTP request", _h and _h["type"] == "bait_hit" and _h["method"] == "GET" and "/checkin" in _h["path"], _h)
+check("vmlab ignores HTTP header lines", _vl.parse_event_line("VMLAB_HIT Host: 10.7.0.1:8081", role="decoy") is None
+      and _vl.parse_event_line("VMLAB_HIT User-Agent: Wget", role="decoy") is None)
+_cp = _vl.classify_event({"node": "sf-analysis-1", "type": "proc", "pid": 9, "comm": "sh", "cmd": "sh /tmp/drop/update_agent"})
+_cn = _vl.classify_event({"node": "sf-analysis-1", "type": "net", "remote": "10.7.0.1", "port": 8081})
+_cc = _vl.classify_event({"node": "sf-decoy", "type": "bait_hit", "method": "GET", "path": "/checkin?node=x"})
+_cd = _vl.classify_event({"node": "sf-decoy", "type": "bait_hit", "method": "GET", "path": "/payload.sh"})
+check("vmlab proc/net/checkin classified high", _cp["severity"] == "high" and _cn["severity"] == "high" and _cc["severity"] == "high"
+      and "释放进程" in _cp["summary"] and "回连" in _cn["summary"])
+check("vmlab payload download classified medium", _cd["severity"] == "medium" and "下载" in _cd["summary"])
+_lab = _vl.VMLab(on_event=None)
+check("vmlab env ready (VirtualBox + Alpine ISO present)", _lab.env_info(force=True).get("ready") is True
+      and "7." in (_lab.env_info().get("version") or ""), _lab.env_info())
+_n1 = _lab._vm_names(1)
+_n3 = _lab._vm_names(3)
+check("vmlab topology 1 decoy + N analysis", len(_n1) == 2 and len(_n3) == 4 and _n3[0]["role"] == "decoy"
+      and [n["ip"] for n in _n3] == ["10.7.0.1", "10.7.0.2", "10.7.0.3", "10.7.0.4"]
+      and len({n["mac"] for n in _n3}) == len(_n3), _n3)
+import re as _re
+_vl_hosts = _re.findall(r"https?://([^/\s\"']+)", _vl._PAYLOAD_SH + "\n" + _vl._DECOY_SETUP + "\n" + _vl._AGENT_SH)
+check("vmlab scripts target only isolated 10.7.0.1", bool(_vl_hosts) and all(h.startswith("10.7.0.1") for h in _vl_hosts), _vl_hosts)
+check("vmlab agent probes drop dir / proc / tcp via serial", all(k in _vl._AGENT_SH for k in ("/tmp/drop", "/proc/[0-9]*", "/proc/net/tcp", "VMLAB_EVT")))
+check("vmlab status shape idle + notes", _lab.status().get("phase") == "idle" and isinstance(_lab.status().get("env"), dict)
+      and any("intnet" in x for x in (_lab.status().get("notes") or [])))
+_vlsrc = open(os.path.join(DEV, "app", "vmlab.py"), encoding="utf-8", errors="replace").read()
+check("vmlab uses VirtualBox intnet + headless VMs", all(k in _vlsrc for k in ('"intnet"', 'INTNET = "sflab"', '"startvm"', '"controlvm", name, "poweroff"', "tcpserver")))
+check("server integrates vmlab APIs + alert tag", all(k in _svs for k in ("/api/vmlab/status", "/api/vmlab/start", "/api/vmlab/stop", "_vmlab_event", "虚拟机诱捕")))
+_gjs3 = open(os.path.join(DEV, "app", "web", "guardpages.js"), encoding="utf-8", errors="replace").read()
+_h3 = open(os.path.join(DEV, "app", "web", "index.html"), encoding="utf-8", errors="replace").read()
+check("UI has decoy lab pane with controls + events + logs", all(k in _h3 for k in ('id="pane-vmlab"', 'data-tab="vmlab"', 'id="vlStart"', 'id="vlStop"', 'id="vlEvents"', 'id="vlLogs"'))
+      and "vlRender" in _gjs3 and "/api/vmlab/start" in _gjs3 and "analysis" in _gjs3)
+
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)
 sys.exit(1 if fails else 0)

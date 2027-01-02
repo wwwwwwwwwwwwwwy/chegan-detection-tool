@@ -61,6 +61,7 @@ import sysaudit
 import sysmon_guard
 import tray
 import updater
+import vmlab
 import watch
 import whitelist
 import response
@@ -438,6 +439,12 @@ class Monitor:
             self.popups = None
         self.netguard = netguard.NetGuard(on_event=self._netguard_event)
         self._popup_last: dict[str, float] = {}
+        # ---- 2027-01-02：多层虚拟机诱捕分析（VirtualBox 内部网络隔离实验）----
+        try:
+            self.vmlab = vmlab.VMLab(on_event=self._vmlab_event)
+        except Exception:
+            traceback.print_exc()
+            self.vmlab = None
 
         # 恢复上次已校验过的签名结果（按 mtime+size 校验，文件变了自动失效）
         try:
@@ -1916,6 +1923,50 @@ class Monitor:
         if self.popups is None:
             return {"ok": False, "msg": "弹窗调度器未初始化"}
         return self.popups.decide(ticket, action)
+
+    def _vmlab_event(self, ev: dict):
+        """虚拟机诱捕链路事件 → 告警时间线（tag 虚拟机诱捕）。"""
+        try:
+            if not isinstance(ev, dict):
+                return
+            t = str(ev.get("type") or "")
+            node = str(ev.get("node") or "")
+            title = ""
+            evd = ""
+            rid = "VM001"
+            lvl = "medium"
+            if t == "file":
+                rid, lvl, title = "VM001", "medium", "诱捕分析：分析机出现新落地文件"
+                evd = "节点 %s · 文件 /tmp/drop/%s（%s 字节）" % (node, ev.get("name"), ev.get("size", 0))
+            elif t == "proc":
+                rid, lvl, title = "VM002", "high", "诱捕分析：分析机释放可疑进程"
+                evd = "节点 %s · PID %s（父 %s）%s · 命令：%s" % (
+                    node, ev.get("pid"), ev.get("ppid"), ev.get("comm") or "?",
+                    str(ev.get("cmd") or ev.get("exe") or "")[:240])
+            elif t == "net":
+                rid, lvl, title = "VM003", "high", "诱捕分析：分析机疑似回连诱捕机"
+                evd = "节点 %s · 外联 %s:%s（VirtualBox 隔离内网 %s）" % (
+                    node, ev.get("remote") or "10.7.0.1", ev.get("port", "?"),
+                    (self.vmlab.env.get("intnet") if self.vmlab else "sflab"))
+            elif t == "bait_hit":
+                path = str(ev.get("path") or "")
+                if "checkin" in path:
+                    rid, lvl, title = "VM004", "high", "诱捕分析：诱捕机收到回连请求"
+                elif "payload" in path or "sample" in path:
+                    rid, lvl, title = "VM005", "medium", "诱捕分析：诱捕机上的测试载荷被下载"
+                else:
+                    return
+                evd = "诱捕机 %s · 请求 %s %s" % (node or "sf-decoy", ev.get("method") or "GET", path)
+            else:
+                return
+            tailkey = str(ev.get("name") or ev.get("pid") or ev.get("path") or ev.get("port") or "")
+            self._aux_alert(lvl, title, evd,
+                            "这是 VirtualBox 内部网络（intnet）隔离诱捕实验的记录，不会影响真实网络；默认样本为无害测试脚本，停止虚拟机后不残留运行状态。",
+                            rule_id=rid, tag="虚拟机诱捕",
+                            key="vmlab|%s|%s|%s|%s" % (ev.get("run_id") or "", t, node, tailkey),
+                            cooldown=3600.0)
+        except Exception:
+            traceback.print_exc()
 
     def _fileguard_on_result(self, res: dict):
         try:
@@ -3683,6 +3734,11 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/harden/status":
             force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
             self._json(harden.status(force=force))
+        elif p == "/api/vmlab/status":
+            if m.vmlab is None:
+                self._json({"ok": False, "msg": "虚拟机诱捕模块未初始化"})
+            else:
+                self._json(m.vmlab.status())
         elif p == "/api/startup/list":
             force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
             snap = getattr(m.persist_scanner, "prev", None)
@@ -4046,6 +4102,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 traceback.print_exc()
                 self._json({"ok": False, "msg": "生成举报材料失败：%s: %s" % (type(e).__name__, str(e)[:120])}, 500)
+        elif p == "/api/vmlab/start":
+            if m.vmlab is None:
+                self._json({"ok": False, "msg": "虚拟机诱捕模块未初始化"})
+            else:
+                try:
+                    n = int(body.get("analysis") or 1)
+                except Exception:
+                    n = 1
+                self._json(m.vmlab.start_lab(n))
+        elif p == "/api/vmlab/stop":
+            if m.vmlab is None:
+                self._json({"ok": False, "msg": "虚拟机诱捕模块未初始化"})
+            else:
+                self._json(m.vmlab.stop_lab())
         elif p == "/api/defguard/enforce":
             _okg, _wait = _heavy_gate("defguard_enforce", 10.0)
             if not _okg:

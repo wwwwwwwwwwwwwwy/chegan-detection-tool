@@ -15,6 +15,28 @@
 
 ---
 
+## v2027.1.5.1（2027-01-02）
+
+### 诱捕沙箱：VirtualBox 多层虚拟机诱捕分析（1 台诱饵机 + 1–3 台分析机）
+
+- 用户选方案 2（VirtualBox 免费版）并明确「虚拟机可以多个」。环境准备（本机，一次性）：
+  - 安装 Oracle VirtualBox **7.2.24**（官方安装包 SHA-256 校验通过，静默安装 `--silent -msiparams REBOOT=ReallySuppress`，服务 vboxsup 运行）；
+  - 启用 Windows 可选功能 **HypervisorPlatform**（Windows Hypervisor Platform，管理员启用成功，State=Enabled；系统标记需重启，但实测 VirtualBox 已可通过 WinHvPlatform.dll 以 NEM 模式运行 Alpine 客机，无需等待重启）；
+  - 下载 Alpine virt **3.25.1** x86_64 ISO（71MB，SHA-256 校验 `898a1dbca840…`）到 `D:\SilverFoxVMLab\iso\alpine-virt-3.25.1-x86_64.iso`；
+  - 实测 Serial：VirtualBox 的 Alpine virt ISO 默认把登录控制台输出到串口（ttyS0, 115200），`--uart1 0x3F8 4 --uart-mode1 tcpserver <port>` 可经 TCP 本地回环收发。
+- 新模块 `app/vmlab.py`：
+  - **拓扑**：`sf-decoy`（10.7.0.1，第一层诱饵）+ `sf-analysis-1..N`（10.7.0.2–4，N=1–3，可选）；全部只连 VirtualBox **intnet「sflab」** 内部网络，不桥接、不 NAT，与真实局域网/外网隔离；每台 512MB 内存 / 2 vCPU / 无硬盘，Alpine 内存系统。
+  - **VM 管理**：VBoxManage 自动创建/配置/启动（headless）/断电；注册表 `数据目录\vmlab.json` 记录我们的 VM 与串口端口；启动/停止幂等；服务重启时清理上次遗留的 sf-* VM；每台 VM 串口日志写入 `D:\SilverFoxVMLab\logs\<vm>-serial.log`。
+  - **串口控制**：Python TCP 连接串口 → 等 `login:` → `root` 登录 → `stty -echo` 静音 → 静态 IP 配置 → base64 分块经串口下发脚本（逐字节数校验）。启动时自动登录探测可达 35s。
+  - **诱饵机**：`nc -l` 循环模拟弱口令内网文件服务器（80 假管理页 / 8080 测试载荷 payload.sh / 8081 回连收集），所有请求写入 /tmp/hits.log 并由 `tail -f | awk` 把 `VMLAB_HIT` 行输出到串口；页面明确标注「隔离诱饵、无真实权限」。
+  - **分析机探针**（busybox ash，只读轮询）：文件监控 `/tmp/drop`（每 0.3s 对比文件名+大小）、进程监控 `/proc/[0-9]*`（新 PID 的 exe/cmdline 命中 `/tmp/drop/` 即上报，含 PID/PPID/comm/exe/cmd）、网络监控 `/proc/net/tcp`（远端 10.7.0.1 的端口 → `net` 事件）、10 秒心跳；事件统一 `VMLAB_EVT {json}` 写 `/dev/ttyS0`。
+  - **触发链路**：全部 VM 就绪后，对每台分析机执行 `wget http://10.7.0.1:8080/payload.sh -O /tmp/drop/payload.sh` → `sh /tmp/drop/payload.sh`（**无害测试脚本**：写 /tmp/drop/update_agent 与 readme.txt、启动 `sh /tmp/drop/update_agent`（只 sleep 90 秒）、wget 回连 `:8081/checkin`）→ 探针捕获 file/proc/net 事件 + 诱饵机捕获下载/回连请求；等待 9 秒收尾进入 done（VM 保持运行可检查，点停止退出）。
+  - **主机告警**：`server._vmlab_event` 把事件写入告警时间线（tag「虚拟机诱捕」）：VM001 落地文件 medium、VM002 释放可疑进程 high、VM003 外连诱捕机 high、VM004 诱捕机收到回连 high、VM005 测试载荷被下载 medium；建议说明这是隔离内网实验。
+  - **API**：GET `/api/vmlab/status`（环境、phase、nodes 含串口尾部、events、计数、说明）；POST `/api/vmlab/start {analysis}`、`/api/vmlab/stop`。
+- **界面**：新侧栏页「诱捕沙箱」（`index.html` / `app.js` i18n / `guardpages.js` / `guardpages.css`）：环境卡（VirtualBox 版本、Alpine ISO、intnet、是否就绪）、拓扑图（诱饵机 → 内部网络 sflab → 1–3 台分析机，运行状态）、分析机数量下拉（1/2/3）、启动/停止按钮（启动前确认说明无害测试与隔离）、阶段标签、事件流（时间/等级/类型/节点/摘要）、各 VM 串口日志折叠尾部、边界说明；页签活跃时每 ~2s 轮询状态。
+- 边界（如实）：当前客机是 Alpine 内存 Linux，默认只有无害测试脚本；不支持 Windows PE 真实木马（需要 Windows 镜像与 Windows 探针/Guest Additions）；探针是用户态轮询（0.25–0.3s，可能漏掉超短命进程/非 /tmp/drop 路径的行为）；反虚拟机样本可逃逸；VirtualBox 在 VBS/HVCI 主机上走 NEM 模式（已实测可用，性能低于原生 VT-x）；首次启动 1 诱饵 + 2 分析约 39–42 秒。
+- 验证：`test_free_enhancements.py` 新增 12 项（事件解析、头部行忽略、分级、拓扑 1–3、脚本仅访问 10.7.0.1、探针字段、环境就绪、状态结构、server/UI 集成）→ ALL PASS；真实 VirtualBox 实跑（1 诱饵 + 2 分析）：39s 进入 running，51s done，17 个事件（file 6 / proc 2 / net 1 / bait_hit 4 / 探针+心跳），两路 checkin 均捕获；停止后全部 VM 断电。
+
 ## v2027.1.4.4（2027-01-02）
 
 ### 安全加固页：开关修改中状态刷新修复
