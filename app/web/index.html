@@ -74,6 +74,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.5H18a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-3.5"/><path d="m10 16.5 4.5-4.5L10 7.5"/><path d="M14.5 12H3.5"/></svg>
       <span data-t="tab_startup">开机自启管理</span> <em id="tabStartupCount"></em>
     </button>
+    <button class="tab" data-tab="harden" title="安全加固">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.2 7.4 8 9 4.8-1.6 8-4.5 8-9V6l-8-3z"/><path d="M9 12h6M12 9v6"/></svg>
+      <span data-t="tab_harden">安全加固</span>
+    </button>
     <button class="tab" data-tab="alert" title="告警时间线">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8z"/><path d="M10 20h4"/></svg>
       <span data-t="tab_alert">告警时间线</span> <em id="tabAlertCount"></em>
@@ -136,6 +140,20 @@
     </div>
     <div class="su-note" id="suNote"></div>
     <div id="suList" class="su-list"></div>
+  </section>
+
+  <!-- ===================== 安全加固（v2027.1.4.1） ===================== -->
+  <section class="panel tabpane" id="pane-harden">
+    <div class="hd-top">
+      <div class="hd-sum" id="hdSum">正在读取当前网络加固状态…</div>
+      <div class="hd-acts">
+        <button class="btn primary" id="hdAllOn" type="button">全部开启（推荐）</button>
+        <button class="btn" id="hdRestore" type="button">恢复原始设置</button>
+        <button class="btn" id="hdRefresh" type="button">重新检查</button>
+      </div>
+    </div>
+    <div class="hd-grid" id="hdRoot"></div>
+    <div class="hd-foot" id="hdFoot"></div>
   </section>
 
   <!-- ===================== 进程监控 ===================== -->
@@ -448,6 +466,19 @@
     <div class="modal-foot">
       <button class="btn" id="mCancel">取消</button>
       <button class="btn danger" id="mOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 一键举报（v2027.1.4.1） ===================== -->
+<div class="modal-mask" id="reportMask">
+  <div class="modal report-modal" role="dialog" aria-modal="true" aria-label="一键举报">
+    <h3 id="rpTitle">一键举报 · 生成举报材料</h3>
+    <div id="rpBody"></div>
+    <div class="rp-channels" id="rpChannels"></div>
+    <div class="modal-foot">
+      <button class="btn" id="rpCopy">复制举报摘要</button>
+      <button class="btn" id="rpClose">关闭</button>
     </div>
   </div>
 </div>

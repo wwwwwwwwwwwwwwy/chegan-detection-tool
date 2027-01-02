@@ -40,6 +40,7 @@ import etw
 import fastwatch
 import fileguard
 import guard
+import harden
 import heal_system
 import history
 import integrity
@@ -52,6 +53,7 @@ import paths
 import persist
 import quarantine
 import ransom
+import report
 import settings
 import stopdjvu
 import startupmgr
@@ -3678,6 +3680,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "status": sysmon_guard.status(force=force)})
         elif p == "/api/sysaudit/status":
             self._json({"ok": True, "result": m.sysaudit_result, "undo": sysaudit.undo_status()})
+        elif p == "/api/harden/status":
+            force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
+            self._json(harden.status(force=force))
         elif p == "/api/startup/list":
             force = str(q.get("force", ["0"])[0]).lower() in ("1", "true", "yes")
             snap = getattr(m.persist_scanner, "prev", None)
@@ -4015,6 +4020,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "msg": "连接新网络自动检查已" + ("开启" if m.netguard.auto else "关闭")})
             else:
                 self._json({"ok": False, "msg": "未知操作"}, 400)
+        elif p == "/api/harden/toggle":
+            _okg, _wait = _heavy_gate("harden", 2.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"另一个加固开关正在修改，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            self._json(harden.toggle(str(body.get("id") or ""), bool(body.get("on"))))
+        elif p == "/api/harden/enable_all":
+            _okg, _wait = _heavy_gate("harden", 2.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"另一个加固操作正在进行，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            self._json(harden.enable_all())
+        elif p == "/api/harden/restore_all":
+            _okg, _wait = _heavy_gate("harden", 2.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"另一个加固操作正在进行，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            self._json(harden.restore_all())
+        elif p == "/api/report/bundle":
+            try:
+                kind = str(body.get("kind") or "alert")
+                item = body.get("item") if isinstance(body.get("item"), dict) else {}
+                self._json(report.bundle(kind, item, version.VERSION))
+            except Exception as e:
+                traceback.print_exc()
+                self._json({"ok": False, "msg": "生成举报材料失败：%s: %s" % (type(e).__name__, str(e)[:120])}, 500)
         elif p == "/api/defguard/enforce":
             _okg, _wait = _heavy_gate("defguard_enforce", 10.0)
             if not _okg:

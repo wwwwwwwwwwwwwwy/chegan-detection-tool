@@ -1547,7 +1547,7 @@
       if (!ql.length) h += `<div class="wnone">隔离区为空。</div>`;
       else {
         h += `<table class="wtable"><thead><tr><th>隔离时间</th><th>原文件 / 原因</th><th class="wact">操作</th></tr></thead><tbody>` +
-          ql.slice(0, 12).map((e) => `<tr><td>${_fgEsc(e.quarantined_at || '')}</td><td><div class="wlabel">${_fgEsc(e.name || '')}</div><div class="wpathline" title="${_fgEsc(e.original_path || '')}">${_fgEsc(e.original_path || '')}</div><div class="wsub">${_fgEsc(String(e.sha256 || '').slice(0, 16))}… ${_fgEsc(e.reason || '')}</div></td><td class="wact"><button class="btn mini" data-qrestore="${_fgEsc(e.id || '')}">还原</button> <button class="btn mini danger" data-qdelete="${_fgEsc(e.id || '')}">删除</button></td></tr>`).join('') +
+          ql.slice(0, 12).map((e) => `<tr><td>${_fgEsc(e.quarantined_at || '')}</td><td><div class="wlabel">${_fgEsc(e.name || '')}</div><div class="wpathline" title="${_fgEsc(e.original_path || '')}">${_fgEsc(e.original_path || '')}</div><div class="wsub">${_fgEsc(String(e.sha256 || '').slice(0, 16))}… ${_fgEsc(e.reason || '')}</div></td><td class="wact"><button class="btn mini" data-rkind="quarantine" data-rid="${_fgEsc(e.id || '')}">一键举报</button> <button class="btn mini" data-qrestore="${_fgEsc(e.id || '')}">还原</button> <button class="btn mini danger" data-qdelete="${_fgEsc(e.id || '')}">删除</button></td></tr>`).join('') +
           `</tbody></table>`;
       }
       h += `</div>`;

@@ -81,6 +81,11 @@
       "size": 29517
     },
     {
+      "path": "app/harden.py",
+      "sha256": "82124cbd33a00ba7fe4ca19d8bc55cfc5d6d0f2f40ca61b034534b49db0471e3",
+      "size": 49070
+    },
+    {
       "path": "app/heal_system.py",
       "sha256": "c950ae7f5bdb51f8de7dd8f1f54b6a562f62d6973b4d892405ff348873c6c7dc",
       "size": 10430
@@ -181,6 +186,11 @@
       "size": 33283
     },
     {
+      "path": "app/report.py",
+      "sha256": "778ce5e39a15e5f6f6ea742d6602898ca81a488b55c195be50eabe93d8047428",
+      "size": 8782
+    },
+    {
       "path": "app/response.py",
       "sha256": "050af85bd65a43e18c6aa4800e628a6842f5fbe076d15cf573876611d734ef79",
       "size": 34038
@@ -207,8 +217,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "2e85b3fb82f9ce58baa0a453a355eab8474fa4eb235a60e3c30cc7dff6789cc1",
-      "size": 273948
+      "sha256": "c487a60b61d8225f8d26aecaa1f20591a3a563ada2b6860a7745bf49115db706",
+      "size": 275637
     },
     {
       "path": "app/settings.py",
@@ -252,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "db07f0a1bdd394339fb50b108e6cd9118af6c012a7e9eb51f70a2edf3b0eebeb",
+      "sha256": "0fdf24ab27d165b6e08d0666c3742cd40a8cfe4af0fc12dc3a64750ea6ebdaf2",
       "size": 2413
     },
     {
@@ -262,8 +272,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "c99103cef103e4e5979bc8f784b4e442f85c16b76ee86132844ce2a475204a62",
-      "size": 140948
+      "sha256": "08ee36a892469fa9a17adfb34f7e46f80f9829a3f25d403a7a32f20e3a51d78d",
+      "size": 146465
     },
     {
       "path": "app/web/apple-ui.css",
@@ -297,18 +307,18 @@
     },
     {
       "path": "app/web/features.js",
-      "sha256": "a24dec8370104a70871c7e37e74fdfe5edd42054c79e66aa12b9f41bf82744d5",
-      "size": 79411
+      "sha256": "36fa4fd7aa08ee3be59b664a6bc6128a20b4412980bd6287e4c916c91e1879fb",
+      "size": 79515
     },
     {
       "path": "app/web/guardpages.css",
-      "sha256": "588124e04fc48fd06772ea9c6e12f63737f8b10cef68225a03ed324d3e67cb79",
-      "size": 17299
+      "sha256": "8c3b0842b5bbbd3a77f85a5280ee0e00234bd8fc48149b2d919076468391d230",
+      "size": 21371
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "b0e3456e72bbe9eeb066a0efecee42897215913ae3301bbf91cfeb3b4efbd9e9",
-      "size": 53208
+      "sha256": "563ddbe7d9a24d8a2db3677b437d38c6120e09097d5fc261da9767cc73d12b76",
+      "size": 64401
     },
     {
       "path": "app/web/icon-motion.js",
@@ -317,8 +327,8 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "56f578fefcdc6983b789e695383c66f28de085e129336df2ff0d33b3e5908885",
-      "size": 37399
+      "sha256": "106aec919c0a6f4fdc93bb250a534e89c615926ebfd4a5892b37c2313ef67df5",
+      "size": 38874
     },
     {
       "path": "app/web/style.css",
@@ -368,10 +378,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "修正官方地址核验：① OpenCode（Anomaly Innovations 签名）访问 opencode.ai 正确判为官方地址；② 发布者不在内置厂商表时如实写出发布者名称，不再误写“未知/未签名”；③ 同一 IP 多个域名时优先取发布者自己的官方域名；④ 「非发布者官方域名」改为黄色提醒并补充说明（浏览器/通用运行时访问第三方网站属正常），红色「异常地址位置」只标确有异常信号（高危/严重、命中 IOC、进程签名不可信）的公网流。",
-  "published_at": "2027-01-02T10:16:48Z",
+  "notes": "安全加固页：新增 14 个网络连接安全开关——Windows 防火墙总开关、公用网络阻止所有传入连接、阻断入站扫描端口 135/139/445/3389、关闭入站文件共享/网络发现、禁用远程桌面、SMB 强制签名、禁止 SMB 来宾登录、禁用 LLMNR、禁用 WPAD、禁用 NetBIOS、Defender 网络保护、加密 DNS（阿里 DoH）、禁用 TLS 1.0/1.1、内存完整性（HVCI，重启生效）。修改前自动保存原值，可一键恢复；同页显示 VBS / Credential Guard / 虚拟化平台等状态。\n一键举报：告警时间线、隔离区、进程详情、网络流详情都能一键生成本机举报材料（txt+json，不自动上传），复制摘要并打开 12321 / 公安部网络违法犯罪举报网站 / 国家计算机病毒应急处理中心 / 12377 / Microsoft / VirusTotal 官方入口。\n说明：嵌套虚拟机诱捕分析（第一层诱饵 → 第二层释放 → 检测）本版未实现，需先确认虚拟化方案与镜像。",
+  "published_at": "2027-01-02T10:41:02Z",
   "schema": 1,
-  "sig_v2": "V+sVh8WRl9/SGVcWlUIW8tx/rDQggel6ivRpgL8d7jDsi5lX6c7qnRzzGt8Q3iqoA+HQScF3rW0cbWh/CL0cCQ==",
-  "tag": "v2027.1.3.2",
-  "version": "2027.1.3.2"
+  "sig_v2": "h5GlxTZIUwgF6N4S0d/3Ltekwj5+jtHIcOhhwUdxcatQj+Dh3o8hSXx6MG78UwP1i/7yHhuwfC2Qn0UYI8dYCA==",
+  "tag": "v2027.1.4.1",
+  "version": "2027.1.4.1"
 }

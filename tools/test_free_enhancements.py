@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """免费增强单元/回归测试（临时目录，无破坏性；不触碰 live 任务与设置）。"""
 import io, json, os, shutil, struct, sys, tempfile, threading, time, zipfile, xml.etree.ElementTree as ET
+try:
+    import winreg
+except Exception:
+    winreg = None
 
 DEV = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = tempfile.mkdtemp(prefix="sf-free-test-")
@@ -1120,6 +1124,88 @@ _gjs = open(os.path.join(DEV, "app", "web", "guardpages.js"), encoding="utf-8", 
 _fjs = open(os.path.join(DEV, "app", "web", "features.js"), encoding="utf-8", errors="replace").read()
 check("UI shows public-network guard card", all(k in _h for k in ("ngCard", "公共网络安全检查", "断网隔离", "恢复网络")) and "ngRender" in _gjs)
 check("UI shows auto-quarantine text for deep file guard", "压缩包炸弹" in _fjs and "已自动隔离" in _fjs and "PPT·Office 注入" in _fjs)
+
+# ---------------- v2027.1.4.1 安全加固开关 + 一键举报 ----------------
+print("== network hardening switches + one-click report (v2027.1.4.1) ==")
+import harden as _hd
+import report as _rp
+# 注册表快照/写入/恢复（HKCU 测试子键，无副作用）
+_test_key = r"Software\SilverFoxSentinelTest_%d" % os.getpid()
+try:
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _test_key) as _k:
+        winreg.SetValueEx(_k, "Probe", 0, winreg.REG_DWORD, 7)
+    _snap = _hd._reg_snap(winreg.HKEY_CURRENT_USER, _test_key, "Probe")
+    check("harden reg snapshot reads dword", _snap["snap"].get("exists") and _snap["snap"].get("value") == 7, _snap)
+    check("harden reg write modifies value", _hd._w_dword(winreg.HKEY_CURRENT_USER, _test_key, "Probe", 0)
+          and _hd._r_val(winreg.HKEY_CURRENT_USER, _test_key, "Probe").get("value") == 0)
+    check("harden reg restore returns original value", _hd._reg_apply_snap(_snap)
+          and _hd._r_val(winreg.HKEY_CURRENT_USER, _test_key, "Probe").get("value") == 7)
+    check("harden reg restore missing value deletes it", _hd._w_dword(winreg.HKEY_CURRENT_USER, _test_key, "NewVal", 1)
+          and _hd._restore_val(winreg.HKEY_CURRENT_USER, _test_key, "NewVal", {"exists": False})
+          and not _hd._r_val(winreg.HKEY_CURRENT_USER, _test_key, "NewVal").get("exists"))
+finally:
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, _test_key)
+    except Exception:
+        pass
+check("harden helper dns alis detection", _hd._dns_is_ali([{"servers": ["223.5.5.5", "223.6.6.6"]}]) is True
+      and _hd._dns_is_ali([{"servers": ["192.168.1.1"]}]) is False and _hd._dns_is_ali([]) is False)
+_raw = {"admin": True, "errors": [],
+        "fw": [{"name": "Domain", "enabled": True, "allowInbound": 2}, {"name": "Private", "enabled": True, "allowInbound": 2},
+               {"name": "Public", "enabled": True, "allowInbound": 0}],
+        "mp": {"net": 1}, "smbC": {"reqSig": True, "insecureGuest": False, "sig": True},
+        "smbS": {"reqSig": True, "smb1": False, "sig": False}, "blockRule": 1, "sharing": 0,
+        "dns": [{"ifIndex": 1, "alias": "WLAN", "servers": ["223.5.5.5", "223.6.6.6"]}],
+        "doh": [{"server": "223.5.5.5", "auto": True}, {"server": "223.6.6.6", "auto": True}],
+        "vbs": {"status": 2, "running": [2], "configured": [2], "avail": [1, 2, 3]},
+        "features": {"VirtualMachinePlatform": 0, "HypervisorPlatform": 0, "Microsoft-Hyper-V-All": -1}}
+_st = _hd.build_status(_raw)
+_byid = {x["id"]: x for x in _st["items"]}
+check("harden status has >=14 switches", len(_st["items"]) >= 14, len(_st["items"]))
+check("harden firewall/strict inbound/block ports states correct",
+      _byid["firewall_all"]["on"] is True and _byid["strict_inbound_public"]["on"] is True and _byid["block_scan_ports"]["on"] is True)
+check("harden sharing/smb/guest states correct",
+      _byid["block_sharing_discovery"]["on"] is True and _byid["smb_signing"]["on"] is True and _byid["smb_guest_off"]["on"] is True)
+check("harden defender network protection + DoH states",
+      _byid["net_protection"]["on"] is True and _byid["doh_on"]["on"] is True)
+check("harden hvci running state detected", _byid["hvci_on"]["on"] is True and "运行中" in _byid["hvci_on"]["state_zh"], _byid["hvci_on"]["state_zh"])
+check("harden virtualization info includes VBS/HVCI/Credential Guard/features",
+      any("VBS" in x for x in _st["virtualization"]["notes"]) and any("Credential Guard" in x for x in _st["virtualization"]["notes"])
+      and _st["virtualization"]["features"].get("VirtualMachinePlatform") == 0)
+check("harden SMBv1 read-only info present", len(_st.get("info_items") or []) == 1 and _st["info_items"][0]["id"] == "smb1_status")
+_hdsrc = open(os.path.join(DEV, "app", "harden.py"), encoding="utf-8", errors="replace").read()
+check("harden toggle has admin guard + saves originals + restore_all", "if not _is_admin():" in _hdsrc
+      and "def _capture_orig" in _hdsrc and "def restore_all" in _hdsrc and "harden_saved.json" in _hdsrc)
+# 一键举报材料
+_r1 = _rp.bundle("alert", {"name": "发票.zip", "level": "critical", "exe": "下载目录", "time": "18:30:00",
+                          "rules": [{"id": "FG041", "title": "压缩包炸弹特征", "evidence": "解压后约 900MB，压缩比 1200:1"}]}, "2027.1.4.1")
+check("report bundle alert ok + saved locally", _r1.get("ok") and os.path.isfile(_r1.get("path") or "") and "FG041" in _r1.get("text", ""), _r1.get("path"))
+_r2 = _rp.bundle("quarantine", {"id": "e1", "name": "evil.pptx", "original_path": "C:/Users/x/Downloads/evil.pptx",
+                                "sha256": "a" * 64, "reason": "PPT/Office 内嵌可执行对象"}, "2027.1.4.1")
+check("report bundle quarantine includes hash/reason", _r2.get("ok") and ("a" * 64) in _r2.get("text", "") and "内嵌可执行" in _r2.get("text", ""))
+_r3 = _rp.bundle("flow", {"name": "python.exe", "pid": 123, "rip": "20.205.243.168", "rport": 443, "domain": "api.github.com",
+                          "geo_region": "韩国 Seoul · Microsoft", "level": "high", "official_status": "thirdparty",
+                          "official_zh": "已知厂商域名（GitHub）：api.github.com", "findings": [{"rule_id": "N001", "title": "规律外联", "evidence": "每 30 秒"}]}, "2027.1.4.1")
+check("report bundle flow includes remote/domain/geo", _r3.get("ok") and "api.github.com" in _r3.get("text", "") and "20.205.243.168:443" in _r3.get("text", "") and "Seoul" in _r3.get("text", ""))
+_ch = {c["id"]: c for c in _r1.get("channels", [])}
+check("report channels include official 12321/cyberpolice/cverc/12377",
+      all(k in _ch for k in ("12321", "cyberpolice", "cverc", "12377"))
+      and _ch["12321"]["url"].startswith("https://www.12321.cn")
+      and "cyberpolice.mps.gov.cn" in _ch["cyberpolice"]["url"]
+      and "cverc.org.cn" in _ch["cverc"]["url"])
+check("report text notes no auto upload", "未自动上传" in _r1.get("text", ""))
+check("report path sanitizes kind", _rp.bundle("weird/../kind", {"name": "x"}, "t").get("ok") and "举报材料-" in _rp.bundle("alert", {"name": "x"}, "t").get("path", ""))
+check("report writes json sidecar", all(os.path.isfile(x.get("json_path") or "") for x in (_r1, _r2, _r3)))
+check("server integrates harden + report APIs", all(k in _svs for k in ("/api/harden/status", "/api/harden/toggle", "/api/harden/enable_all", "/api/harden/restore_all", "/api/report/bundle")))
+_gjs2 = open(os.path.join(DEV, "app", "web", "guardpages.js"), encoding="utf-8", errors="replace").read()
+_appjs3 = open(os.path.join(DEV, "app", "web", "app.js"), encoding="utf-8", errors="replace").read()
+_h2 = open(os.path.join(DEV, "app", "web", "index.html"), encoding="utf-8", errors="replace").read()
+check("UI has harden pane + switches + report modal",
+      all(k in _h2 for k in ('id="pane-harden"', 'data-tab="harden"', 'id="reportMask"'))
+      and "hdRender" in _gjs2 and "/api/harden/toggle" in _gjs2 and "openReport" in _appjs3 and "/api/report/bundle" in _appjs3)
+_fjs2 = open(os.path.join(DEV, "app", "web", "features.js"), encoding="utf-8", errors="replace").read()
+check("UI alerts and quarantine carry one-click report buttons",
+      'data-rkind="alert"' in _appjs3 and 'data-rkind="cur"' in _appjs3 and 'data-rkind="quarantine"' in _fjs2)
 
 print("\nRESULT:", "ALL PASS" if not fails else ("FAILURES: " + ", ".join(fails)))
 shutil.rmtree(ROOT, ignore_errors=True)

@@ -14,6 +14,7 @@ const PAGE_META = {
   alert: ['告警时间线', '按时间回看所有发现'],
   rules: ['规则与 IOC', '检测规则、特征库与安全状态'],
   ransom: ['勒索解密', '丢进被加密的文件或勒索信，识别家族并找官方解密工具'],
+  harden: ['安全加固', '网络连接安全开关：防火墙、协议、加密 DNS、虚拟化安全；改了可一键恢复'],
 };
 function setPageMeta(tab) {
   const m = PAGE_META[tab];
@@ -64,7 +65,7 @@ const LANGS = {
 
     tab_proc: '进程监控', tab_net: '网络监控', tab_art: '系统痕迹',
     tab_alert: '告警时间线', tab_rules: '规则与 IOC', tab_ransom: '勒索解密',
-    tab_baseline: '一键体检', tab_startup: '启动与登录项',
+    tab_baseline: '一键体检', tab_startup: '启动与登录项', tab_harden: '网络加固',
     su_ph: '搜索名称、命令、路径或发布者…',
     su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
     su_k_service: '自动服务', su_k_other: '其他登录点',
@@ -272,7 +273,7 @@ const LANGS = {
 
     tab_proc: '运行中的程序', tab_net: '联网行为', tab_art: '系统里留下的东西',
     tab_alert: '发现的问题', tab_rules: '检查规则与特征库', tab_ransom: '勒索解密',
-    tab_baseline: '一键体检', tab_startup: '开机自启管理',
+    tab_baseline: '一键体检', tab_startup: '开机自启管理', tab_harden: '安全加固',
     su_ph: '搜索名称 / 命令 / 路径 / 发布者…',
     su_k_all: '全部', su_k_run: '启动项', su_k_task: '计划任务',
     su_k_service: '自动服务', su_k_other: '其他登录点',
@@ -1407,6 +1408,10 @@ async function openNetDetail(key) {
 function renderNetDetail(d) {
   $('#dName').textContent = `${d.name} → ${d.rip}:${d.rport}`;
   $('#dSub').textContent = d.exe || `PID ${d.pid}`;
+  window.__curReport = { kind: 'flow', name: d.name, pid: d.pid, exe: d.exe, level: d.level,
+    findings: d.findings || [], rip: d.rip, rport: d.rport, domain: d.domain || '',
+    domains: d.domains || [], geo_region: d.geo_region || '', official_status: d.official_status || '',
+    official_zh: d.official_zh || '', signer_cn: d.signer_cn || '' };
 
   const rc = regClass(d.regularity);
   const findHtml = (d.findings || []).map((f) => `
@@ -1458,6 +1463,10 @@ function renderNetDetail(d) {
     : '';
 
   $('#dBody').innerHTML = `
+    <div class="dacts">
+      <button class="btn mini" type="button" data-rkind="cur">一键举报此连接</button>
+      <span class="wsub">生成举报材料（只存本机）并打开官方举报入口</span>
+    </div>
     <div class="dsec">
       <div class="netverdict ${d.level}">
         <div class="nvscore">${Math.round(d.score)}<small>风险分</small></div>
@@ -1568,7 +1577,7 @@ function renderAlerts() {
   if (!STATE) return;
   const list = STATE.alerts;
   $('#alertEmpty').classList.toggle('show', list.length === 0);
-  setHTML('#alertList', list.map((a) => {
+  setHTML('#alertList', list.map((a, ai) => {
     const rules = (a.rules || []).map((r) => `
       <div class="alarm-rule">[${esc(r.id)}] ${esc(ruleTitle({ rule_id: r.id, title: r.title }))}
         <div class="ev">${esc(r.evidence)}</div>
@@ -1582,6 +1591,7 @@ function renderAlerts() {
         ${a.pid ? `<span class="mono" style="color:var(--dim)">PID ${a.pid}</span>` : ''}
         ${a.net ? '<span class="nettag">网络</span>' : ''}
         ${a.watch ? `<span class="nettag">文件监控</span>` : ''}
+        <button class="btn mini alarm-report" type="button" data-rkind="alert" data-ridx="${ai}">一键举报</button>
         ${a.resolved
           ? `<span class="logtag resolved">${esc(T('alert_resolved'))}</span>`
           : (a.from_log ? `<span class="logtag">${esc(T('alert_from_log'))}</span>` : '')}
@@ -1947,6 +1957,8 @@ async function openDetail(pid) {
   const p = d.process, h = d.hashes || {}, dt = d.detail || {};
   $('#dName').textContent = p.name;
   $('#dSub').textContent = p.exe || T('d_path_unreadable');
+  window.__curReport = { kind: 'proc', name: p.name, pid: p.pid, exe: p.exe, level: p.level,
+    findings: p.findings || [], connections: p.connections || [], signature: p.signature || {} };
 
   const findHtml = (p.findings || []).map((f) => `
     <div class="dfind ${f.severity}">
@@ -1986,6 +1998,10 @@ async function openDetail(pid) {
   const startT = p.create_time ? new Date(p.create_time * 1000).toLocaleString('zh-CN') : '—';
 
   $('#dBody').innerHTML = `
+    <div class="dacts">
+      <button class="btn mini" type="button" data-rkind="cur">一键举报此进程</button>
+      <span class="wsub">生成举报材料（只存本机）并打开官方举报入口</span>
+    </div>
     <div class="dsec">
       <h4>${esc(Tn('d_sec_rules_n', { n: (p.findings || []).length }))}</h4>
       ${findHtml}
@@ -2112,7 +2128,95 @@ function closeModal(v) {
 }
 
 /* ---------------------------- 事件绑定 */
+/* ---------------------------- 一键举报（v2027.1.4.1） ---------------------------- */
+let RP_DATA = null;
+function closeReport() {
+  const m = $('#reportMask');
+  if (m) { m.classList.remove('show'); m.setAttribute('aria-hidden', 'true'); }
+}
+async function copyReportText(text) {
+  try { await navigator.clipboard.writeText(text || ''); return true; } catch (e) { /* 回退 */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text || '';
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e2) { return false; }
+}
+async function openReport(kind, item) {
+  let r;
+  try {
+    r = await api('/api/report/bundle', { kind: kind, item: item || {} });
+  } catch (e) { toast('生成举报材料失败（请求出错）', 'err'); return; }
+  if (!r || !r.ok) { toast((r && r.msg) || '生成举报材料失败', 'err'); return; }
+  RP_DATA = r;
+  const nm = (r.object && r.object.name) || '举报材料';
+  $('#rpTitle').textContent = '一键举报 · ' + nm;
+  $('#rpBody').innerHTML = `<div class="rp-note">举报材料只保存在本机：<code>${esc(r.path || '')}</code>（不会自动上传）。<br>点下面任一官方入口，会先把举报摘要<b>复制到剪贴板</b>并打开网站，粘贴提交即可；请如实填写，不要夸大。</div>` +
+    `<pre class="rp-sum">${esc(r.text || '')}</pre>`;
+  $('#rpChannels').innerHTML = (r.channels || []).map((c) =>
+    `<button class="rp-ch" type="button" data-rp-url="${esc(c.url || '')}"><b>${esc(c.name || '')}</b><small>${esc(c.desc || '')}</small></button>`).join('');
+  const m = $('#reportMask');
+  m.classList.add('show'); m.setAttribute('aria-hidden', 'false');
+  setTimeout(() => { try { const b = $('#rpChannels .rp-ch'); if (b) b.focus(); } catch (e) {} }, 40);
+}
+function openReportFromEl(el) {
+  const kind = el.getAttribute('data-rkind') || '';
+  if (kind === 'alert') {
+    const i = Number(el.getAttribute('data-ridx'));
+    const a = (STATE && STATE.alerts || [])[i];
+    if (a) openReport('alert', a);
+    return;
+  }
+  if (kind === 'quarantine') {
+    const id = el.getAttribute('data-rid') || '';
+    const q = ((STATE && STATE.enhanced && STATE.enhanced.quarantine) || {}).items || [];
+    const it = q.find((x) => String(x.id) === id);
+    if (it) openReport('quarantine', it);
+    return;
+  }
+  if (kind === 'cur' && window.__curReport) {
+    openReport(window.__curReport.kind, window.__curReport);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+
+  /* 一键举报弹窗 + 全局捕获阶段按钮（避免被告警行/详情的其它点击逻辑抢走） */
+  const _rpMask = $('#reportMask');
+  if (_rpMask) {
+    _rpMask.addEventListener('click', (e) => { if (e.target === _rpMask) closeReport(); });
+    const _rc = $('#rpClose'); if (_rc) _rc.addEventListener('click', closeReport);
+    const _cp = $('#rpCopy');
+    if (_cp) _cp.addEventListener('click', async () => {
+      if (!RP_DATA) return;
+      const ok = await copyReportText(RP_DATA.text || '');
+      toast(ok ? '举报摘要已复制到剪贴板' : '复制失败，请手动选择文本复制', ok ? 'ok' : 'err');
+    });
+    const _chs = $('#rpChannels');
+    if (_chs) _chs.addEventListener('click', async (e) => {
+      const b = e.target.closest('.rp-ch[data-rp-url]');
+      if (!b || !RP_DATA) return;
+      const url = b.getAttribute('data-rp-url') || '';
+      const ok = await copyReportText(RP_DATA.text || '');
+      toast(ok ? '举报摘要已复制，正在打开官方举报入口…' : '已打开官方入口（摘要复制失败，请手动复制）', ok ? 'ok' : '');
+      try { window.open(url, '_blank', 'noopener'); } catch (err) { location.href = url; }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && _rpMask.classList.contains('show')) closeReport();
+    });
+    document.addEventListener('click', (e) => {
+      const rb = e.target.closest && e.target.closest('[data-rkind]');
+      if (!rb) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openReportFromEl(rb);
+    }, true);
+  }
 
   /* 设置面板兜底：即使 features.js 没加载，齿轮也能打开/关闭 */
   const _gear = document.getElementById('btnSettings');

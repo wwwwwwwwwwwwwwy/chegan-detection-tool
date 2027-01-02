@@ -794,6 +794,145 @@
   }
 
   /* ============================================================
+     二点六、安全加固开关（网络连接安全，v2027.1.4.1）
+     ============================================================ */
+  const HD = { loading: false, busy: false, data: null, sig: '' };
+
+  async function hdLoad(force) {
+    if (HD.loading) return;
+    HD.loading = true;
+    try {
+      if (!HD.data) { try { hdRender(); } catch (e) { /* 忽略 */ } }
+      const r = await fetch('/api/harden/status' + (force ? '?force=1' : '')).then((x) => x.json());
+      if (r && r.ok) { HD.data = r; HD.sig = ''; hdRender(); }
+      else toast((r && r.msg) || TX('读取加固状态失败', '读取加固状态失败'), 'err');
+    } catch (e) { toast(TX('读取加固状态失败', '读取加固状态失败'), 'err'); }
+    HD.loading = false;
+  }
+
+  function hdRender() {
+    const root = q('#hdRoot'), sum = q('#hdSum'), foot = q('#hdFoot');
+    if (!root) return;
+    const d = HD.data;
+    if (!d) {
+      if (sum) sum.textContent = TX('正在读取当前网络加固状态…', '正在读取加固状态…');
+      root.innerHTML = `<div class="hd-card"><div class="hd-virtnote">${esc(TX('正在读取…', '读取中…'))}</div></div>`;
+      return;
+    }
+    const sig = JSON.stringify([d.ts, d.saved_ids, d.items.map((x) => [x.id, x.on, x.managed, x.state_zh, x.detail]), d.admin]);
+    if (sig === HD.sig && root.dataset.rendered === '1') return;
+    HD.sig = sig;
+    root.dataset.rendered = '1';
+    const items = d.items || [];
+    const toggles = items.filter((x) => x.supported && x.known);
+    const onN = toggles.filter((x) => x.on).length;
+    if (sum) {
+      sum.innerHTML = `<b>${esc(TX('已开启', '已加固'))} ${onN} / ${toggles.length}</b> ` +
+        (d.admin ? `<span class="wsub">${esc(TX('开关修改立即生效（标注“需重启”的除外）；首次修改前自动保存原值，随时可恢复', '修改立即写入系统并记录原值，支持一键恢复'))}</span>`
+                 : `<span style="color:var(--crit)">${esc(TX('当前不是管理员权限，开关只能查看、不能修改（请用管理员身份运行）', '非管理员：只读，修改需管理员权限'))}</span>`) +
+        ((d.saved_ids || []).length ? ` <span class="tag ok">${esc(TX('本工具已改过 ' + d.saved_ids.length + ' 项', '已修改 ' + d.saved_ids.length + ' 项'))}</span>` : '');
+    }
+    const btnAll = q('#hdAllOn'), btnRes = q('#hdRestore');
+    if (btnAll) btnAll.disabled = !d.admin || HD.busy || onN === toggles.length;
+    if (btnRes) btnRes.disabled = !d.admin || HD.busy || !(d.saved_ids || []).length;
+    const info = d.info_items || [];
+    const groups = [];
+    const by = {};
+    for (const it of items) {
+      if (!by[it.group]) { by[it.group] = []; groups.push(it.group); }
+      by[it.group].push(it);
+    }
+    const virt = d.virtualization || {};
+    const feat = virt.features || {};
+    const featZh = { '-1': '未知', '0': '未启用', '1': '已启用', '2': '已禁用', '3': '已启用（按需）' };
+    const featName = { VirtualMachinePlatform: '虚拟机平台', HypervisorPlatform: 'HypervisorPlatform', 'Microsoft-Hyper-V-All': 'Hyper-V', 'Containers-DisposableClientVM': 'Windows 沙盒', 'Microsoft-Windows-Subsystem-Linux': 'WSL' };
+    let h = '';
+    for (const g of groups) {
+      h += `<div class="hd-card"><div class="hd-card-head"><b>${esc(g)}</b></div>`;
+      for (const it of by[g]) {
+        const usable = it.supported && it.known && d.admin;
+        h += `<div class="hd-item${it.on ? ' on' : ''}${it.managed ? ' managed' : ''}">` +
+          `<div class="hd-main"><div class="hd-name"><b>${esc(it.name)}</b>` +
+          (it.risk === 'high' ? '<span class="tag warn">改动需谨慎</span>' : '') +
+          (it.reboot ? '<span class="tag dim">重启后生效</span>' : '') +
+          (it.managed ? '<span class="tag ok">本工具改过</span>' : '') + '</div>' +
+          `<div class="hd-desc">${esc(it.desc || '')}</div>` +
+          `<div class="hd-state"><span class="hd-dot ${it.on ? 'ok' : 'off'}"></span>${esc(it.supported && it.known ? (it.state_zh || '') : TX('当前无法读取 / 不支持', '未知 / 不支持'))}${it.detail ? ' · ' + esc(it.detail) : ''}</div></div>` +
+          `<label class="hd-switch" title="${esc(usable ? TX('点击切换', '切换开关') : TX('需要管理员权限或当前不可用', '不可用 / 需要管理员'))}">` +
+          `<input type="checkbox" data-hd-id="${esc(it.id)}" ${it.on ? 'checked' : ''} ${usable && !HD.busy ? '' : 'disabled'}><i></i></label></div>`;
+      }
+      if (g === '老协议与名称解析') {
+        for (const inf of info) {
+          h += `<div class="hd-info"><b>${esc(inf.name || '')}</b>：${esc(inf.state_zh || '')}${inf.detail ? ' · ' + esc(inf.detail) : ''}</div>`;
+        }
+      }
+      if (g === '虚拟化安全') {
+        h += `<div class="hd-virtnote">` +
+          (virt.notes || []).map((x) => `<div>· ${esc(x)}</div>`).join('') +
+          `<div style="margin-top:4px">${esc(TX('可选功能', '可选功能'))}：` +
+          Object.keys(feat).map((k) => esc((featName[k] || k) + '=' + (featZh[String(feat[k])] || feat[k]))).join(' · ') + `</div>` +
+          `<div style="margin-top:4px">${esc(TX('说明：嵌套虚拟机（诱捕分析）需要先有可用的虚拟化平台；本机若未启用虚拟化平台，可选用免费虚拟机软件或后续再启用（需要管理员/重启）。', '说明：嵌套虚拟机诱捕分析依赖可用 hypervisor；可选功能状态见上，家庭版默认不提供 Hyper-V 管理器。'))}</div>` +
+          `</div>`;
+      }
+      h += '</div>';
+    }
+    root.innerHTML = h;
+    if (foot) {
+      foot.innerHTML = `<div class="hd-virtnote">${esc(TX('边界：这里改的是本机 Windows 设置（防火墙 / 协议 / DNS / TLS / 虚拟化），不会攻击网络、不会上传任何数据；“全部开启”会把公用网络设为严格入站、关闭局域网入站共享/发现，并可能短暂中断 DNS 解析；遇到问题点「恢复原始设置」即可回到修改前的值。', '边界：仅修改本机 Windows 配置；批量开启会启用严格入站并切换到阿里 DoH，可能影响局域网共享与现有 DNS 解析；可一键恢复修改前原值。'))}</div>` +
+        ((d.errors || []).length ? `<div class="wsub">${esc(TX('部分读取提示', '部分读取提示'))}：${esc((d.errors || []).slice(0, 3).join('；'))}</div>` : '');
+    }
+  }
+
+  async function hdToggle(id, on, inputEl) {
+    const it = ((HD.data || {}).items || []).find((x) => x.id === id);
+    if (!it || HD.busy) { if (inputEl) inputEl.checked = !on; return; }
+    const warn = it.risk === 'high' ? TX('这个开关改动风险较高，确定要', '该开关风险较高，确认') : TX('确定要', '确认');
+    const okb = await confirmBox({
+      title: (on ? warn + TX('开启', '开启') : warn + TX('关闭', '关闭')) + '「' + it.name + '」？',
+      body: '<p>' + esc(it.desc || '') + '</p>' +
+        '<p>' + esc(TX('当前状态：', '当前：') + (it.state_zh || '')) + '</p>' +
+        (it.reboot ? '<p><b>' + esc(TX('此项需要重启电脑后才生效。', '需要重启后生效。')) + '</b></p>' : '') +
+        '<p class="wsub">' + esc(TX('修改前的原值会自动保存，可在本页点「恢复原始设置」还原。', '原值会保存，可一键恢复。')) + '</p>',
+      okText: on ? TX('开启', '开启') : TX('关闭', '关闭'),
+      danger: !!it.risk && it.risk === 'high' && !on || it.id === 'firewall_all' && !on,
+    });
+    if (!okb) { if (inputEl) inputEl.checked = !on; return; }
+    HD.busy = true;
+    try {
+      hdRender();
+      const r = await api('/api/harden/toggle', { id: id, on: !!on });
+      toast((r && r.msg) || (r && r.ok ? TX('已设置', '已设置') : TX('修改失败', '修改失败')), r && r.ok ? 'ok' : 'err');
+      if (r && r.status) { HD.data = r.status; HD.sig = ''; }
+      else await hdLoad(true);
+    } catch (e) { toast(TX('修改请求失败', '修改请求失败'), 'err'); if (inputEl) inputEl.checked = !on; }
+    HD.busy = false;
+    HD.sig = '';
+    hdRender();
+  }
+
+  async function hdBulk(kind) {
+    if (HD.busy) return;
+    const isAll = kind === 'all';
+    const okb = await confirmBox({
+      title: isAll ? TX('全部开启网络加固开关？', '开启全部加固开关？') : TX('恢复原始设置？', '恢复原始设置？'),
+      body: isAll
+        ? '<p>' + esc(TX('会把本页所有还没开启的加固项一次打开（防火墙、严格入站、阻断扫描端口、关闭入站共享/发现、SMB 签名/禁来宾、禁 LLMNR/WPAD/NetBIOS、Defender 网络保护、阿里 DoH、禁 TLS 1.0/1.1）。', '将开启全部未启用的加固项（含严格入站、阿里 DoH、禁用 TLS 1.0/1.1）。')) + '</p><p class="wsub">' + esc(TX('可能影响：局域网共享/打印、老网银或老客户端、切换 DNS 时短暂断网；每项原值都会保存，可一键恢复。', '可能影响局域网共享、旧客户端与 DNS 切换；原值保存，可恢复。')) + '</p>'
+        : '<p>' + esc(TX('会把本工具改过的加固项恢复成修改前的原值（你手动改过的不会动）。', '把本工具改过的项恢复为修改前原值。')) + '</p>',
+      okText: isAll ? TX('全部开启', '全部开启') : TX('恢复', '恢复'),
+      danger: false,
+    });
+    if (!okb) return;
+    HD.busy = true; HD.sig = ''; hdRender();
+    try {
+      const r = await api(isAll ? '/api/harden/enable_all' : '/api/harden/restore_all', {});
+      toast((r && r.msg) || (r && r.ok ? TX('完成', '完成') : TX('操作失败', '操作失败')), r && r.ok ? 'ok' : 'err');
+      if (r && r.status) { HD.data = r.status; HD.sig = ''; }
+      else await hdLoad(true);
+    } catch (e) { toast(TX('操作请求失败', '操作请求失败'), 'err'); }
+    HD.busy = false; HD.sig = ''; hdRender();
+  }
+
+  /* ============================================================
      三、标题 / 语言 / 页签联动
      ============================================================ */
   function guardMeta() {
@@ -803,11 +942,15 @@
     PAGE_META.startup = isPlain()
       ? ['开机自启管理', '看哪些东西会跟着开机或登录自动跑起来；可疑的可以先禁用，随时恢复']
       : ['启动与登录项', 'Run / 启动文件夹 / 登录任务 / 自动服务 / 其他登录点，安全禁用与恢复'];
-    const tb = q('.tab[data-tab="baseline"]'), ts = q('.tab[data-tab="startup"]');
+    PAGE_META.harden = isPlain()
+      ? ['安全加固', '网络连接安全开关：想开就开，改了还能一键恢复原样']
+      : ['安全加固', '网络连接安全加固开关（防火墙/协议/DoH/虚拟化安全）；保存原值，可一键恢复'];
+    const tb = q('.tab[data-tab="baseline"]'), ts = q('.tab[data-tab="startup"]'), th = q('.tab[data-tab="harden"]');
     if (tb) tb.title = isPlain() ? '一键体检' : '安全基线体检与修复';
     if (ts) ts.title = isPlain() ? '开机自启管理' : '启动与登录项';
+    if (th) th.title = isPlain() ? '安全加固' : '安全加固开关';
     const cur = activeTab();
-    if (cur === 'baseline' || cur === 'startup') {
+    if (cur === 'baseline' || cur === 'startup' || cur === 'harden') {
       try { setPageMeta(cur); } catch (e) { /* 忽略 */ }
     }
   }
@@ -826,6 +969,7 @@
         try { guardMeta(); } catch (e) { /* 忽略 */ }
         try { blRender(); } catch (e) { /* 忽略 */ }
         try { suRender(); } catch (e) { /* 忽略 */ }
+        try { HD.sig = ''; hdRender(); } catch (e) { /* 忽略 */ }
       };
     } catch (e) { /* 忽略 */ }
 
@@ -873,6 +1017,13 @@
         return;
       }
       if (e.target.closest('#ngRestore')) { e.preventDefault(); ngAction('restore'); return; }
+      if (e.target.closest('#hdRefresh')) {
+        e.preventDefault();
+        if (!HD.busy) hdLoad(true).then(() => toast(TX('已重新检查加固状态', '已刷新加固状态'), 'ok'));
+        return;
+      }
+      if (e.target.closest('#hdAllOn')) { e.preventDefault(); hdBulk('all'); return; }
+      if (e.target.closest('#hdRestore')) { e.preventDefault(); hdBulk('restore'); return; }
       const t = e.target.closest('.tab[data-tab]');
       if (!t) return;
       const tab = t.dataset.tab || '';
@@ -880,6 +1031,10 @@
       if (tab === 'net') {
         NG.sig = '';
         try { ngRender(true); } catch (err) { /* 忽略 */ }
+      }
+      if (tab === 'harden') {
+        try { setPageMeta('harden'); } catch (err) { /* 忽略 */ }
+        if (!HD.data) hdLoad(false); else { HD.sig = ''; hdRender(); }
       }
       if (tab === 'baseline') {
         if (!BL.res || !BL.res.items || !BL.res.items.length) blLoadStatus();
@@ -891,6 +1046,10 @@
     document.addEventListener('change', (e) => {
       if (e.target && e.target.id === 'ngAuto') {
         ngAction('auto', { enabled: !!e.target.checked });
+        return;
+      }
+      if (e.target && e.target.getAttribute && e.target.getAttribute('data-hd-id')) {
+        hdToggle(e.target.getAttribute('data-hd-id'), !!e.target.checked, e.target);
       }
     });
   }

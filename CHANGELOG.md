@@ -15,6 +15,30 @@
 
 ---
 
+## v2027.1.4.1（2027-01-02）
+
+### 安全加固页：网络连接安全开关（全部可开可关、改前存原值、一键恢复）
+
+- 新增 `app/harden.py` + 界面「安全加固」页（侧栏新页签 `harden`，`index.html` / `guardpages.js` / `guardpages.css`），14 个开关全部读取真实系统状态、修改立即写入并记录原值到管理员目录 `harden_saved.json`，点「恢复原始设置」逐项还原修改前值：
+  - **网络边界（防火墙）**：① Windows 防火墙总开关（域/专用/公用）；② 公用网络「阻止所有传入连接（包括允许列表）」（`AllowInboundRules=False`）；③ 阻断入站扫描/横向端口 135/139/445/3389（`SilverFoxNetGuard-BlockScanPorts`）；④ 关闭入站文件共享/网络发现放行规则（记录并禁用原规则，可恢复）；⑤ 禁用远程桌面（`fDenyTSConnections=1`）。
+  - **老协议与名称解析**：⑥ SMB 强制签名（客户端+服务端）；⑦ 禁止 SMB 不安全来宾登录（`EnableInsecureGuestLogons=false`）；⑧ 禁用 LLMNR（策略 `EnableMulticast=0`）；⑨ 禁用 WPAD（`DisableWpad=1` + 关闭 AutoDetect）；⑩ 禁用 NetBIOS over TCP/IP（全部现有网卡 `NetbiosOptions=2`，记录每个接口原值）；SMBv1 只读状态行（本机 Windows 11 已禁用）。
+  - **加密与实时防护**：⑪ Defender 网络保护（`EnableNetworkProtection=Enabled`，失败/关闭恢复原值）；⑫ DNS over HTTPS（阿里 223.5.5.5 / 223.6.6.6，`netsh dns add/set encryption` + 活动默认路由网卡 DNS，切换后自动解析测试，失败自动回滚原 DNS；关闭恢复原 DNS 并删除新增模板）；⑬ 禁用 TLS 1.0/1.1（SCHANNEL Client/Server，重启生效）。
+  - **虚拟化安全**：⑭ 内存完整性（HVCI，`DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity\Enabled`，重启生效）；只读显示 VBS 运行状态、HVCI 运行/待重启状态、Credential Guard、VirtualMachinePlatform / HypervisorPlatform / Hyper-V / Windows 沙盒 / WSL 可选功能状态与嵌套虚拟机实验前提说明。
+- 「全部开启（推荐）」逐项应用未开启项并汇报失败项；「重新检查」强制刷新（`/api/harden/status?force=1`）；非管理员只读并提示。
+- 边界：只改本机 Windows 配置；严格入站/关闭共享发现会影响局域网共享/打印，DoH 切换会短暂断网，TLS 1.0/1.1 与 HVCI 需重启生效；不改内核、不装驱动。
+
+### 一键举报：本机生成举报材料 + 官方入口（不自动上传）
+
+- 新增 `app/report.py`：把告警 / 隔离文件 / 进程详情 / 网络外联整理为 text + json 举报材料，写入数据目录 `reports\举报材料-时间-类别.txt/.json`；材料含对象名、风险等级、文件路径、SHA-256、PID、外联地址/域名/归属地（离线库）、命中规则与证据、生成工具版本；不自动上传任何数据。
+- 官方渠道入口（公开 URL，由用户点击后在浏览器自行提交）：12321 网络不良与垃圾信息举报受理中心 `https://www.12321.cn/`、公安部网络违法犯罪举报网站 `https://cyberpolice.mps.gov.cn/wfjb/html/index.shtml`、国家计算机病毒应急处理中心病毒协同分析平台 `https://virus.cverc.org.cn/`（注明可邮件 contact@cverc.org.cn）、12377 违法和不良信息举报中心 `https://www.12377.cn/`、Microsoft 文件提交 `https://www.microsoft.com/zh-cn/wdsi/filesubmission`、VirusTotal 多引擎查毒（注明样本会离开本机）。
+- 界面：告警时间线每条告警、隔离区每条记录、进程详情抽屉「一键举报此进程」、网络流详情抽屉「一键举报此连接」；点击弹出「一键举报」弹窗（材料预览 + 保存路径 + 6 个官方入口 + 复制摘要），点入口先复制摘要到剪贴板再打开网站，提示如实填写、涉财产损失拨 110/96110。
+- 服务端新增：GET `/api/harden/status`、POST `/api/harden/toggle`、`/api/harden/enable_all`、`/api/harden/restore_all`、`/api/report/bundle`（`_heavy_gate` 防并发）。
+
+### 嵌套虚拟机诱捕分析（未在本版实现，需先定方案）
+
+- 本机事实：Windows 11 家庭中文版（Build 26300）、VBS 运行中、HVCI 已开启、Hypervisor 存在；VirtualMachinePlatform / HypervisorPlatform / Hyper-V / Windows 沙盒 / WSL 可选功能均未启用（管理员只读采集确认）；未安装 VirtualBox / VMware / QEMU；32GB 内存、C 盘约 71GB / D 盘约 51GB 空闲。
+- 因此「第一层虚拟机故意露破绽 → 第二层虚拟机释放恶意进程 → 检测」的嵌套实验尚未落地；本版只把 VBS/HVCI 状态与开关、虚拟化平台状态放进「安全加固」页。方案选择（QEMU 便携 / VirtualBox / 启用 Windows 虚拟化平台 + 镜像来源与磁盘占用）需要用户确认后再做。
+
 ## v2027.1.3.2（2027-01-02）
 
 ### 官方地址核验准确性修正（v2027.1.3.1 实测发现问题）
