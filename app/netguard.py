@@ -824,7 +824,7 @@ try {
   } catch { $res.errors += ('block rule: ' + [string]$_.Exception.Message) }
   try {
     $rules = @(Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue | Where-Object {
-      $_.Group -match ',-28502|,-32768|File and Printer Sharing|Network Discovery' -or
+      $_.Group -match ',-28502|,-28672|,-32752|,-36851|File and Printer Sharing|Network Discovery' -or
       $_.DisplayName -match '文件和打印机共享|网络发现|File and Printer Sharing|Network Discovery'
     })
     foreach ($r in $rules) {

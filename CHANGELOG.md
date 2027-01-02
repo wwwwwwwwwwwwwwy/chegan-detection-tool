@@ -15,6 +15,20 @@
 
 ---
 
+## v2027.1.4.2（2027-01-02）
+
+### 安全加固开关：管理员状态采集超时修复 + 批量操作提速（v2027.1.4.1 实测问题）
+
+- v2027.1.4.1 部署 live 实测发现：`harden.collect_raw()` 在管理员环境下连续调用 5 次 `Get-WindowsOptionalFeature -Online`（DISM），加上防火墙规则枚举，单次超过 45 秒超时 → PowerShell 输出为空 → 开关页显示「不支持/读不到」，单次切换耗时约 50 秒，批量「全部开启」需要十几分钟；长请求被客户端超时断开后服务器的旧 `enable_all` 线程仍逐项调用 `toggle`，与「恢复原始设置」并发交错。
+- 修复：
+  1. 可选功能状态改用单次 `Get-CimInstance Win32_OptionalFeature` 查询（Win32 接口，不经过 DISM），结果缓存 10 分钟；`InstallState` 映射为：1=已启用、2=已禁用、3=不存在（显示未启用）、其他=未知。
+  2. `collect_raw()` 去掉 5 次 DISM 后管理员单次约 7–9 秒（PowerShell 启动 + 防火墙/共享规则枚举 + 旁路查询）；状态缓存 12 秒。
+  3. `toggle()` 只做一次 `collect_raw`（用于取当前值与保存原值）+ 一次 `_refresh`，不再重复采集。
+  4. `enable_all()` 全程持有模块锁，一次采集 → 逐项 `_apply` → 一次刷新；不会与 `restore_all/toggle` 交错（原 v1.4.1 是在循环里反复调用 `toggle`，各次独立加锁）。
+  5. `block_sharing_discovery` 的防火墙规则匹配补全规则组资源 ID（`-28502` 文件共享 / `-28672` 限制性共享 / `-32752` 网络发现 / `-36851` Wi-Fi Direct 打印扫描）；无历史原值记录时按规则组整体关闭/开启（`_ps_rules_filter`）。`netguard.harden_firewall` 同步补全。
+- 事故与恢复（如实）：v1.4.1 的慢速 `enable_all` 在客户端超时后仍继续执行，与恢复请求交错，导致本机一度出现 NetBIOS 全禁、入站共享/发现规则全禁/后又多开 43 条默认禁用规则；已停掉旧进程并按 `harden_saved.json` 恢复 NetBIOS 原值、清理 DoH 模板/注册表残留，最终把 56 条入站「文件共享/网络发现」规则全部关闭（比原始 11 条放行的状态更严格；原 11 条子集在交错中丢失，无法精确还原）。清理后独立核对：防火墙三配置开启、公用 AllowInboundRules=NotConfigured、无扫描端口规则、Defender 网络保护=0、SMB 来宾登录=True（原值）、LLMNR/WPAD/TLS 1.0/1.1 均未设置、DNS=原网关且解析正常、NetBIOS 原值（0,0,0,0,0,2,2,0,0,0,0）。
+- 验证：`test_free_enhancements.py` 全量 ALL PASS；部署后 live 管理员环境重新实测（单开关、全部开启、独立系统核对、全部恢复、状态一致、DNS 解析正常）与无头浏览器开关页/一键举报弹窗实测（见 LOG）。
+
 ## v2027.1.4.1（2027-01-02）
 
 ### 安全加固页：网络连接安全开关（全部可开可关、改前存原值、一键恢复）

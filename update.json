@@ -82,8 +82,8 @@
     },
     {
       "path": "app/harden.py",
-      "sha256": "82124cbd33a00ba7fe4ca19d8bc55cfc5d6d0f2f40ca61b034534b49db0471e3",
-      "size": 49070
+      "sha256": "eedeb98d6ff8e59925496e27e983da9876e936c5be34a53ec4a20d43ec23c314",
+      "size": 52526
     },
     {
       "path": "app/heal_system.py",
@@ -132,8 +132,8 @@
     },
     {
       "path": "app/netguard.py",
-      "sha256": "f823fa8e12127053ec65767b3fbc3d783b8f4ab9c38c946b7a315552f5a1173b",
-      "size": 41090
+      "sha256": "464ed280ad8252de63905f6be80cfa2b91b9cbbbf082504a2e646eedaa0f9bc7",
+      "size": 41106
     },
     {
       "path": "app/netintel.py",
@@ -262,7 +262,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "0fdf24ab27d165b6e08d0666c3742cd40a8cfe4af0fc12dc3a64750ea6ebdaf2",
+      "sha256": "81665b3dd42efebc0f21757384c1e2637ac5a18517317c0212a172efb9d85011",
       "size": 2413
     },
     {
@@ -378,10 +378,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "安全加固页：新增 14 个网络连接安全开关——Windows 防火墙总开关、公用网络阻止所有传入连接、阻断入站扫描端口 135/139/445/3389、关闭入站文件共享/网络发现、禁用远程桌面、SMB 强制签名、禁止 SMB 来宾登录、禁用 LLMNR、禁用 WPAD、禁用 NetBIOS、Defender 网络保护、加密 DNS（阿里 DoH）、禁用 TLS 1.0/1.1、内存完整性（HVCI，重启生效）。修改前自动保存原值，可一键恢复；同页显示 VBS / Credential Guard / 虚拟化平台等状态。\n一键举报：告警时间线、隔离区、进程详情、网络流详情都能一键生成本机举报材料（txt+json，不自动上传），复制摘要并打开 12321 / 公安部网络违法犯罪举报网站 / 国家计算机病毒应急处理中心 / 12377 / Microsoft / VirusTotal 官方入口。\n说明：嵌套虚拟机诱捕分析（第一层诱饵 → 第二层释放 → 检测）本版未实现，需先确认虚拟化方案与镜像。",
-  "published_at": "2027-01-02T10:41:02Z",
+  "notes": "修复安全加固页：管理员下状态采集因连续 5 次 DISM 查询超时，导致开关显示不可用、单次切换约 50 秒、全部开启要十几分钟；现改为单次 Win32_OptionalFeature 查询并缓存 10 分钟，单次开关约 10 秒、全部开启约 30 秒。批量开启全程串行持锁，不再与恢复操作交错。补全「关闭入站文件共享与网络发现」的规则组匹配（文件共享/限制性共享/网络发现/Wi-Fi Direct 打印扫描），无历史原值记录时按规则组整体开关。",
+  "published_at": "2027-01-02T11:11:12Z",
   "schema": 1,
-  "sig_v2": "h5GlxTZIUwgF6N4S0d/3Ltekwj5+jtHIcOhhwUdxcatQj+Dh3o8hSXx6MG78UwP1i/7yHhuwfC2Qn0UYI8dYCA==",
-  "tag": "v2027.1.4.1",
-  "version": "2027.1.4.1"
+  "sig_v2": "XlZoUELBLYsg81x6w0UUOe2b8X6/3df53sK9xvT8+JNRSlnsLFyOdB23IKoN3/qwyeIrgqSeV6EY2slHA5wGCw==",
+  "tag": "v2027.1.4.2",
+  "version": "2027.1.4.2"
 }

@@ -169,7 +169,7 @@ try {
 } catch {}
 try {
   $o.sharing = @(Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue | Where-Object {
-    $_.Group -match ',-28502|,-32768|File and Printer Sharing|Network Discovery' -or
+    $_.Group -match ',-28502|,-28672|,-32752|,-36851|File and Printer Sharing|Network Discovery' -or
     $_.DisplayName -match '文件和打印机共享|网络发现|File and Printer Sharing|Network Discovery'
   }).Count
 } catch {}
@@ -193,19 +193,47 @@ try {
   $dg = Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard -ErrorAction Stop
   $o.vbs = [ordered]@{ status = [int]$dg.VirtualizationBasedSecurityStatus; running = @($dg.SecurityServicesRunning); configured = @($dg.SecurityServicesConfigured); avail = @($dg.AvailableSecurityProperties) }
 } catch { $o.errors += ('vbs: ' + [string]$_.Exception.Message) }
-try {
-  $feats = [ordered]@{}
-  foreach ($f in @('VirtualMachinePlatform', 'HypervisorPlatform', 'Microsoft-Hyper-V-All', 'Containers-DisposableClientVM', 'Microsoft-Windows-Subsystem-Linux')) {
-    try { $feats[$f] = [int](Get-WindowsOptionalFeature -Online -FeatureName $f -ErrorAction Stop).State } catch { $feats[$f] = -1 }
-  }
-  $o.features = $feats
-} catch { $o.errors += ('features: ' + [string]$_.Exception.Message) }
 Write-Output ('##RES ' + (ConvertTo-Json -InputObject $o -Compress -Depth 8))
 """
+
+_PS_FEATURES = r"""
+try {
+  $want = @('VirtualMachinePlatform', 'HypervisorPlatform', 'Microsoft-Hyper-V-All', 'Containers-DisposableClientVM', 'Microsoft-Windows-Subsystem-Linux')
+  $feats = [ordered]@{}
+  foreach ($f in $want) { $feats[$f] = -1 }
+  $rows = @(Get-CimInstance -ClassName Win32_OptionalFeature -ErrorAction Stop | Where-Object { $_.Name -in $want })
+  foreach ($r in $rows) {
+    $st = [int]$r.InstallState
+    if ($st -eq 3) { $st = 0 } elseif ($st -eq 4 -or $st -lt 1 -or $st -gt 3) { $st = -1 }
+    $feats[[string]$r.Name] = $st
+  }
+  Write-Output ('##RES ' + (ConvertTo-Json -InputObject $feats -Compress -Depth 4))
+} catch { Write-Output ('##RES ' + (ConvertTo-Json -InputObject @{ error = [string]$_.Exception.Message } -Compress)) }
+"""
+_FEATURES_CACHE = {"ts": 0.0, "data": {}}
+
+
+def _collect_features() -> dict:
+    """可选功能状态（很少变化，缓存 10 分钟；单独查询避免拖慢每次状态采集）。"""
+    now = time.time()
+    with _LOCK:
+        if _FEATURES_CACHE["data"] and now - _FEATURES_CACHE["ts"] < 600:
+            return dict(_FEATURES_CACHE["data"])
+    d = _ps_json(_PS_FEATURES, timeout=30) or {}
+    data = {str(k): int(v) for k, v in d.items() if str(k) != "error" and isinstance(v, (int, float))}
+    if data:
+        with _LOCK:
+            _FEATURES_CACHE["ts"] = now
+            _FEATURES_CACHE["data"] = data
+    else:
+        with _LOCK:
+            data = dict(_FEATURES_CACHE["data"])
+    return data
 
 
 def collect_raw() -> dict:
     raw = _ps_json(_PS_RAW, timeout=45) or {}
+    raw["features"] = _collect_features()
     raw.setdefault("errors", [])
     raw.setdefault("fw", [])
     raw.setdefault("mp", {})
@@ -469,7 +497,7 @@ def _capture_orig(id_: str, raw: dict) -> dict:
     if id_ == "block_sharing_discovery":
         r = _ps_json(r"""
 $o = @(Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue | Where-Object {
-  $_.Group -match ',-28502|,-32768|File and Printer Sharing|Network Discovery' -or
+  $_.Group -match ',-28502|,-28672|,-32752|,-36851|File and Printer Sharing|Network Discovery' -or
   $_.DisplayName -match '文件和打印机共享|网络发现|File and Printer Sharing|Network Discovery'
 } | ForEach-Object { [string]$_.Name })
 Write-Output ('##RES ' + (ConvertTo-Json -InputObject ([ordered]@{ names = @($o) }) -Compress))
@@ -558,6 +586,24 @@ foreach ($n in @($plan.names)) {
 $res.ok = ($res.errors.Count -eq 0)
 Write-Output ('##RES ' + (ConvertTo-Json -InputObject $res -Compress -Depth 4))
 """ % cmd, extra_env={"SF_HARDEN_PLAN": _b64({"names": names})})
+
+
+def _ps_rules_filter(enable: bool) -> dict:
+    """没有记录的历史规则时：按「文件和打印机共享 / 网络发现」规则组整体开启或关闭。"""
+    cmd = "Enable-NetFirewallRule" if enable else "Disable-NetFirewallRule"
+    state = "False" if enable else "True"
+    return _ps_json(r"""
+$rs = @(Get-NetFirewallRule -Direction Inbound -Enabled %s -ErrorAction SilentlyContinue | Where-Object {
+  $_.Group -match ',-28502|,-28672|,-32752|,-36851|File and Printer Sharing|Network Discovery' -or
+  $_.DisplayName -match '文件和打印机共享|网络发现|File and Printer Sharing|Network Discovery'
+})
+$res = [ordered]@{ ok = $true; done = 0; total = $rs.Count; errors = @() }
+foreach ($r in $rs) {
+  try { %s -Name $r.Name -ErrorAction Stop; $res.done += 1 } catch { $res.errors += [string]$_.Exception.Message }
+}
+$res.ok = ($res.errors.Count -eq 0)
+Write-Output ('##RES ' + (ConvertTo-Json -InputObject $res -Compress -Depth 4))
+""" % (state, cmd))
 
 
 def _ps_smb(kind: str, field: str, val: bool) -> dict:
@@ -662,11 +708,13 @@ def _apply(id_: str, on: bool, orig: dict, raw: dict) -> tuple[bool, str]:
         names = list((orig or {}).get("rules") or [])
         if on:
             if not names:
-                return True, "当前没有启用的入站文件共享 / 网络发现规则需要关闭"
+                r = _ps_rules_filter(False)
+                return bool(r.get("ok")), ("已禁用 %d 条入站共享/发现规则" % int(r.get("done") or 0)) if r.get("ok") else ("部分失败：" + "；".join(str(x) for x in (r.get("errors") or []))[:150])
             r = _ps_rules_by_name(False, names)
             return bool(r.get("ok")), ("已禁用 %d 条入站共享/发现规则" % int(r.get("done") or 0)) if r.get("ok") else ("部分失败：" + "；".join(str(x) for x in (r.get("errors") or []))[:150])
         if not names:
-            return True, "没有记录到之前禁用的规则，无需恢复"
+            r = _ps_rules_filter(True)
+            return bool(r.get("ok")), ("已重新启用 %d 条入站共享/发现规则（相当于开启局域网共享/发现）" % int(r.get("done") or 0)) if r.get("ok") else ("部分失败：" + "；".join(str(x) for x in (r.get("errors") or []))[:150])
         r = _ps_rules_by_name(True, names)
         return bool(r.get("ok")), ("已重新启用 %d 条入站共享/发现规则" % int(r.get("done") or 0)) if r.get("ok") else ("部分失败：" + "；".join(str(x) for x in (r.get("errors") or []))[:150])
     if id_ == "rdp_off":
@@ -820,15 +868,16 @@ def toggle(id_: str, on: bool) -> dict:
     if not _is_admin():
         return {"ok": False, "msg": "需要管理员权限才能修改网络加固开关"}
     with _LOCK:
-        st = status(force=True)
+        raw = collect_raw()
+        st = build_status(raw)
         item = next((x for x in st.get("items") or [] if x.get("id") == id_), None)
         if item is None:
             return {"ok": False, "msg": "未知的加固开关"}
         if not item.get("supported") or not item.get("known"):
             return {"ok": False, "msg": "当前系统不支持或读不到这个开关的状态"}
         if bool(item.get("on")) == bool(on):
-            return {"ok": True, "msg": "已经是目标状态：" + str(item.get("state_zh") or ""), "noop": True, "status": _refresh()}
-        raw = collect_raw()
+            return {"ok": True, "msg": "已经是目标状态：" + str(item.get("state_zh") or ""), "noop": True,
+                    "status": status(force=True)}
         saved = _load_saved()
         cur_entry = saved["items"].get(id_)
         is_new = cur_entry is None
@@ -854,18 +903,40 @@ def toggle(id_: str, on: bool) -> dict:
 def enable_all() -> dict:
     if not _is_admin():
         return {"ok": False, "msg": "需要管理员权限才能批量开启网络加固开关"}
-    st = status(force=True)
-    results = []
-    for it in st.get("items") or []:
-        if not it.get("supported") or not it.get("known") or it.get("on"):
-            continue
-        r = toggle(it["id"], True)
-        results.append({"id": it["id"], "name": it.get("name"), "ok": bool(r.get("ok")), "msg": r.get("msg")})
-    failed = [x for x in results if not x["ok"]]
-    return {"ok": not failed, "applied": len(results) - len(failed), "failed": len(failed),
-            "results": results, "msg": ("已开启 %d 项" % (len(results) - len(failed))) + (
-                "；%d 项失败：%s" % (len(failed), "、".join(x["name"] or x["id"] for x in failed)) if failed else ""),
-            "status": _refresh()}
+    with _LOCK:
+        raw = collect_raw()
+        st = build_status(raw)
+        saved = _load_saved()
+        results = []
+        changed = False
+        for it in st.get("items") or []:
+            if not it.get("supported") or not it.get("known") or it.get("on"):
+                continue
+            id_ = it["id"]
+            cur_entry = saved["items"].get(id_)
+            orig = (cur_entry or {}).get("orig") or _capture_orig(id_, raw)
+            ok, msg = _apply(id_, True, orig, raw)
+            results.append({"id": id_, "name": it.get("name"), "ok": bool(ok), "msg": msg})
+            if ok:
+                if cur_entry is None:
+                    saved["items"][id_] = {"orig": orig, "saved_at": time.time(),
+                                           "saved_zh": time.strftime("%Y-%m-%d %H:%M:%S"), "on": True}
+                else:
+                    cur_entry["on"] = True
+                    cur_entry["at"] = time.time()
+                changed = True
+            try:
+                import auditlog
+                auditlog.write("harden", "medium", "网络加固开关开启（批量）：%s" % it.get("name"), str(msg)[:300])
+            except Exception:
+                pass
+        if changed:
+            _save_saved(saved)
+        failed = [x for x in results if not x["ok"]]
+        return {"ok": not failed, "applied": len(results) - len(failed), "failed": len(failed),
+                "results": results, "msg": ("已开启 %d 项" % (len(results) - len(failed))) + (
+                    "；%d 项失败：%s" % (len(failed), "、".join(x["name"] or x["id"] for x in failed)) if failed else ""),
+                "status": _refresh()}
 
 
 def restore_all() -> dict:
