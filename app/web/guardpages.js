@@ -725,6 +725,75 @@
   }
 
   /* ============================================================
+     二点五、公共网络安全检查（v2027.1.3.1；只做本机防御，不攻击网络）
+     ============================================================ */
+  const NG = { busy: false, sig: '' };
+  const NG_RISK = { high: ['bad', '高危：疑似被监听 / 投毒'], medium: ['warn', '需注意'], ok: ['ok', '正常'] };
+  const NG_REASON = { manual: '手动检查', network_changed: '检测到换网自动检查', startup: '启动自动检查', queued: '排队自动检查' };
+
+  function ngRender(force) {
+    const ng = (typeof STATE !== 'undefined' && STATE) ? STATE.netguard : null;
+    const st = q('#ngState'), meta = q('#ngMeta'), checks = q('#ngChecks'), find = q('#ngFind'), auto = q('#ngAuto');
+    if (!st || !ng) { if (st) { st.textContent = '不可用'; st.className = 'tag dim'; } return; }
+    const last = ng.last || null;
+    const iso = ng.isolating || {};
+    const sig = JSON.stringify([ng.auto, ng.scanning, last && last.ts, last && last.risk,
+      last && (last.findings || []).length, !!iso.active, iso.time, last && last.trusted]);
+    if (!force && sig === NG.sig) return;
+    NG.sig = sig;
+    if (auto) auto.checked = !!ng.auto;
+    if (ng.scanning && !last) {
+      st.textContent = '正在检查…'; st.className = 'tag dim';
+    } else if (ng.scanning) {
+      st.textContent = '正在重新检查…'; st.className = 'tag dim';
+    } else if (last) {
+      const rk = NG_RISK[last.risk] || NG_RISK.ok;
+      st.textContent = rk[1]; st.className = 'tag ' + rk[0];
+    } else {
+      st.textContent = '还没检查'; st.className = 'tag dim';
+    }
+    if (last) {
+      let h = '上次检查 ' + esc(last.time || '') + ' · ' + esc(NG_REASON[last.reason] || last.reason || '') +
+        ' · 网络 ' + esc(last.ssid || last.profile_name || '未命名/有线') +
+        ' · 网关 ' + esc(last.gateway_ip || '?') + '（' + esc(last.gateway_mac || '未取到 MAC') + '）' +
+        ' · DNS ' + esc((last.dns || []).join('、') || '未知') +
+        (last.trusted ? ' · 已记录/信任该网络基线' : '');
+      if (iso.active) h += '<br><b style="color:var(--crit)">已断网隔离：' + esc((iso.adapters || []).join('、') || '?') + '（' + esc(iso.time || '') + '）</b>';
+      meta.innerHTML = h;
+    } else {
+      meta.textContent = '还没有检查结果，点「立即检查」。';
+    }
+    if (last) {
+      const cs = (last.checks || []).map((c) => '<span class="ngchip ' + (c.ok ? 'ok' : 'bad') + '">' +
+        (c.ok ? '✓ ' : '✕ ') + esc(c.label || '') + '：' + esc(c.detail || '') + '</span>').join('');
+      checks.innerHTML = cs + ((last.errors || []).length ? '<span class="ngchip">部分采集提示：' + esc((last.errors || []).slice(0, 2).join('；')) + '</span>' : '');
+      const fs = last.findings || [];
+      if (!fs.length) find.innerHTML = '<div class="ngempty">✓ 未发现异常（网关 MAC 正常、DNS 缓存无投毒迹象、hosts/代理/防火墙正常）。</div>';
+      else find.innerHTML = fs.map((f) => '<div class="ngitem ' + esc(f.level || '') + '"><b>[' + esc(f.rule_id || '') + '] ' +
+        esc(f.title || '') + '</b> — ' + esc(f.evidence || '') +
+        (f.advice ? '<div style="opacity:.82;margin-top:2px">建议：' + esc(f.advice) + '</div>' : '') + '</div>').join('');
+    } else {
+      checks.innerHTML = ''; find.innerHTML = '';
+    }
+    const scanBtn = q('#ngScan'), cutBtn = q('#ngCut'), resBtn = q('#ngRestore');
+    if (scanBtn) scanBtn.disabled = !!ng.scanning;
+    if (resBtn) resBtn.disabled = !iso.active;
+    if (cutBtn) cutBtn.disabled = false;
+  }
+
+  async function ngAction(act, extra) {
+    if (NG.busy) return;
+    NG.busy = true;
+    try {
+      const r = await api('/api/netguard/action', Object.assign({ action: act }, extra || {}));
+      toast((r && r.msg) || (r && r.ok ? '已执行' : '操作失败'), r && r.ok ? 'ok' : 'err');
+    } catch (e) { toast('操作请求失败', 'err'); }
+    NG.busy = false;
+    NG.sig = '';
+    try { await poll(); } catch (e) { /* 忽略 */ }
+  }
+
+  /* ============================================================
      三、标题 / 语言 / 页签联动
      ============================================================ */
   function guardMeta() {
@@ -772,6 +841,7 @@
             if (changed && q('#pane-baseline.active')) blRender();
           }
         } catch (e) { /* 忽略 */ }
+        try { ngRender(); } catch (e) { /* 忽略 */ }
         return r;
       };
     }
@@ -782,18 +852,45 @@
       if (au && au.items && au.items.length) blSet(au);
     } catch (e) { /* 忽略 */ }
     blRender();
+    try { ngRender(true); } catch (e) { /* 忽略 */ }
 
     /* 页签切换：记录当前页签（用于隐藏全局 KPI），按需加载两页数据 */
     document.addEventListener('click', (e) => {
+      if (e.target.closest('#ngScan')) {
+        e.preventDefault();
+        api('/api/netguard/scan', {}).then((r) => {
+          toast((r && r.msg) || (r && r.ok ? '已开始检查' : '检查失败'), r && r.ok ? 'ok' : 'err');
+        }).catch(() => toast('检查请求失败', 'err'));
+        return;
+      }
+      if (e.target.closest('#ngCut')) {
+        e.preventDefault();
+        confirmBox({
+          title: '立即断网隔离？',
+          body: '<p>只断开<b>本机</b>的网络适配器（不是攻击网络、不会影响其他人），数据不再外传；随时可以在本页点「恢复网络」重新启用。</p>',
+          okText: '断网隔离', danger: true,
+        }).then((ok) => { if (ok) ngAction('disconnect'); });
+        return;
+      }
+      if (e.target.closest('#ngRestore')) { e.preventDefault(); ngAction('restore'); return; }
       const t = e.target.closest('.tab[data-tab]');
       if (!t) return;
       const tab = t.dataset.tab || '';
       document.body.dataset.tab = tab;
+      if (tab === 'net') {
+        NG.sig = '';
+        try { ngRender(true); } catch (err) { /* 忽略 */ }
+      }
       if (tab === 'baseline') {
         if (!BL.res || !BL.res.items || !BL.res.items.length) blLoadStatus();
         else { blRender(); blLoadStatus(); }
       } else if (tab === 'startup') {
         suOpen();
+      }
+    });
+    document.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'ngAuto') {
+        ngAction('auto', { enabled: !!e.target.checked });
       }
     });
   }

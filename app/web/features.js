@@ -1520,22 +1520,26 @@
     const fg = en.fileguard || {};
     const fgBox = q('#fgBox'), fgCnt = q('#fgCount');
     if (fgCnt) fgCnt.textContent = fg.ready
-      ? ((fg.total_findings || 0) + ' 条 · 监控 ' + (fg.root_count || 0) + ' 个目录')
+      ? ((fg.total_findings || 0) + ' 条 · 已自动隔离 ' + (fg.auto_quarantined || 0) + ' 个 · 监控 ' + (fg.root_count || 0) + ' 个目录')
       : '初始化中...';
     if (fgBox) {
       const list = fg.findings || [];
       const ql = (en.quarantine && en.quarantine.items) || [];
-      let h = `<div class="wcard"><div class="wsub">自动监控下载目录、桌面、微信/QQ 接收目录（基线 ${Number(fg.baseline_files || 0)} 个可执行/脚本/压缩包文件）。新文件静态预检签名/MOTW/PE/双扩展名/LNK/脚本/压缩包，可疑项可用 Microsoft Defender 定向扫描；只告警不自动删除。${fg.last_error ? ' 最近错误：' + _fgEsc(fg.last_error) : ''}</div>`;
+      let h = `<div class="wcard"><div class="wsub">后台无感监控下载目录、桌面、微信/QQ 接收目录（基线 ${Number(fg.baseline_files || 0)} 个可执行/脚本/压缩包/Office/PDF 文件）。新文件落盘后自动预检：签名 / MOTW / PE / 双扩展名 / LNK / 脚本 / 压缩包（含<b>压缩包炸弹</b>） / <b>PPT·Office 注入</b>（内嵌可执行对象、远程模板/外部引用、宏） / <b>PDF 脚本与启动动作</b>；命中 IOC、伪装可执行、压缩包炸弹、Office 注入、PDF 脚本或 Defender 报毒的高危/严重文件会在<b>打开前自动移入隔离区</b>并弹置顶窗（可还原 / 保持隔离），其余可疑项用 Microsoft Defender 定向扫描。${fg.last_error ? ' 最近错误：' + _fgEsc(fg.last_error) : ''}</div>`;
       if (!list.length) h += `<div class="wnone">暂无中危及以上落盘告警。</div>`;
       else {
         h += `<table class="wtable"><thead><tr><th>来源 / 评分</th><th>文件与命中原因</th><th>校验 / Defender</th><th class="wact">操作</th></tr></thead><tbody>`;
         for (const f of list.slice(0, 12)) {
-          const reasons = (f.reasons || []).slice(0, 4).map((r) =>
+          const aq = f.auto_quarantine || {};
+          const reasons = (f.reasons || []).slice(0, 5).map((r) =>
             `<div class="wsub">[${_fgEsc(r.rule_id || '')}] ${_fgEsc(r.title || '')}：${_fgEsc(r.evidence || '')}</div>`).join('');
-          h += `<tr><td>${_fgEsc(f.source || '')}<div class="wsub">${_fgEsc(f.level || '')} · ${Number(f.score || 0)} 分</div></td>` +
-            `<td><div class="wlabel">${_fgEsc(f.name || '')}</div><div class="wpathline" title="${_fgEsc(f.path || '')}">${_fgEsc(f.path || '')}</div>${reasons}</td>` +
+          const aqTag = aq.ok
+            ? `<div class="wsub" style="color:var(--ok);font-weight:600">✓ 已自动隔离（打开前拦截），隔离条目 ${_fgEsc(String(aq.entry_id || ''))}</div>`
+            : (aq.attempted ? `<div class="wsub" style="color:var(--crit);font-weight:600">✗ 自动隔离失败：${_fgEsc(String(aq.msg || ''))}</div>` : '');
+          h += `<tr><td>${_fgEsc(f.source || '')}<div class="wsub">${_fgEsc(f.level || '')} · ${Number(f.score || 0)} 分</div>${aq.ok ? '<div class="wsub" style="color:var(--ok)">已拦截</div>' : ''}</td>` +
+            `<td><div class="wlabel">${_fgEsc(f.name || '')}</div><div class="wpathline" title="${_fgEsc(f.path || '')}">${_fgEsc(f.path || '')}</div>${aqTag}${reasons}</td>` +
             `<td><div class="wsub">SHA256: ${_fgEsc(String(f.sha256 || '').slice(0, 16))}…</div>${f.defender_scan && f.defender_scan.result ? '<div class="wsub">Defender: ' + _fgEsc(f.defender_scan.result) + '</div>' : ''}</td>` +
-            `<td class="wact">${f.path ? `<button class="btn mini danger" data-fgq="${_fgEsc(f.path)}">隔离</button>` : ''}</td></tr>`;
+            `<td class="wact">${(f.path && !aq.ok) ? `<button class="btn mini danger" data-fgq="${_fgEsc(f.path)}">隔离</button>` : (aq.ok ? '<span class="wsub">已在隔离区</span>' : '')}</td></tr>`;
         }
         h += `</tbody></table>`;
       }

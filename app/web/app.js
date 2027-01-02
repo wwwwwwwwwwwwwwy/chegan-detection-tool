@@ -1277,7 +1277,11 @@ function renderNetTable(net) {
       (f.exe || '').toLowerCase().includes(q) ||
       (f.rip || '').toLowerCase().includes(q) ||
       String(f.rport).includes(q) ||
-      String(f.pid).includes(q));
+      String(f.pid).includes(q) ||
+      (f.domain || '').toLowerCase().includes(q) ||
+      (f.official_zh || '').toLowerCase().includes(q) ||
+      (f.geo_region || '').toLowerCase().includes(q) ||
+      (f.signer_cn || '').toLowerCase().includes(q));
   }
 
   const k = NET.sort.key, d = NET.sort.dir;
@@ -1314,6 +1318,13 @@ function renderNetTable(net) {
     if (f.ioc_ip) tags.push(`<span class="tag bad">${esc(T('tag_ioc'))}</span>`);
     if (f.port_class === 'silverfox') tags.push(`<span class="tag bad">${esc(T('tag_sf_port'))}</span>`);
     if (f.proc_untrusted) tags.push(`<span class="tag warn">${esc(T('tag_unsigned'))}</span>`);
+    const offMap = {
+      official: ['ok', '官方地址'], thirdparty: ['', '厂商域名'],
+      mismatch: ['bad', '非发布者官方域名'], unofficial: ['warn', '域名待核对'], unknown: ['dim', '域名未知'],
+    };
+    if (f.official_status && offMap[f.official_status]) {
+      tags.push(`<span class="tag ${offMap[f.official_status][0]}" title="${esc(f.official_zh || '')}">${esc(offMap[f.official_status][1])}</span>`);
+    }
     if (f.resolution_limited) tags.push(`<span class="tag dim">${esc(T('tag_reslim'))}</span>`);
     if (f.mod_ioc || f.mod_disguised || f.mod_sideload) {
       tags.push(`<span class="tag ${f.mod_level === 'critical' ? 'bad' : 'warn'}">白加黑</span>`);
@@ -1339,7 +1350,9 @@ function renderNetTable(net) {
       <td><span class="cname">${esc(f.name)}<small>PID ${f.pid} · ${esc(f.signature_zh)}</small></span>${netProcProvenance(f)}</td>
       <td>
         <div class="remote mono">${esc(f.rip)}:${f.rport}</div>
+        <div class="rdom ${f.domain ? 'mono' : 'none'}" title="${esc(f.official_zh || '')}">${esc(f.domain || '无域名记录（直连 IP / 加密 DNS）')}</div>
         <div class="rsub">${tags.join('')}</div>
+        <div class="rgeo${f.geo_highlight ? ' hot' : ''}" title="${esc(f.geo_region || '')}">${esc((f.geo_highlight ? '异常地址位置：' : 'IP 位置：') + (f.geo_region || f.ip_scope_zh || '未知'))}</div>
       </td>
       <td>
         <div class="mono bytes">↑${esc(fmtBytes(f.bytes_out))} ↓${esc(fmtBytes(f.bytes_in))}</div>
@@ -1471,6 +1484,11 @@ function renderNetDetail(d) {
       <dl class="kv">
         <dt>地址</dt><dd class="mono">${esc(d.rip)}:${d.rport}</dd>
         <dt>地址归属</dt><dd>${esc(d.ip_scope_zh)}</dd>
+        <dt>域名（本机 DNS 缓存）</dt><dd>${(d.domains && d.domains.length) ? `<span class="mono">${d.domains.map(esc).join('、')}</span>` : '<span class="dim">无记录（直连 IP 或加密 DNS / DoH）</span>'}</dd>
+        <dt>官方地址核验</dt><dd>${d.official_zh
+          ? `<span class="tag ${d.official_status === 'official' ? 'ok' : d.official_status === 'mismatch' ? 'bad' : d.official_status === 'thirdparty' ? '' : d.official_status === 'unofficial' ? 'warn' : 'dim'}">${esc(d.official_status === 'official' ? '官方地址' : d.official_status === 'mismatch' ? '非发布者官方域名' : d.official_status === 'thirdparty' ? '厂商域名' : d.official_status === 'unofficial' ? '域名待核对' : '域名未知')}</span> ${esc(d.official_zh)}`
+          : '<span class="dim">暂无核验结果</span>'}</dd>
+        <dt>IP 位置（离线库）</dt><dd class="${d.geo_highlight ? 'geo-hot' : ''}">${esc(d.geo_region || '未知')}${d.geo_ok && d.official_status !== 'official' ? '<br><span class="dim">来源：本地 ip2region 离线库（国家 / 省 / 市 / ISP），不联网查询</span>' : ''}</dd>
         <dt>端口分类</dt><dd>${esc(d.port_class === 'silverfox' ? '银狐公开报告点名的 C2 端口段'
           : d.port_class === 'abused' ? '常被远控滥用的端口'
           : d.port_class === 'common' ? '常见服务端口' : '非标准端口')}</dd>

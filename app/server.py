@@ -32,6 +32,7 @@ import psutil
 import auditlog
 import autostart
 import collector
+import alertpopup
 import defguard
 import devtrust
 import dnsmon
@@ -44,6 +45,8 @@ import history
 import integrity
 import iocs
 import memscan
+import netguard
+import netintel
 import netmon
 import paths
 import persist
@@ -423,6 +426,16 @@ class Monitor:
         self.sysaudit_result = None
         self._aux_seen: dict[str, float] = {}
         self._aux_started_at = time.time()
+        # ---- 2027-01-02：置顶告警弹窗调度 + 公共网络安全防护（只做本机防御，不攻击网络）----
+        try:
+            self.popups = alertpopup.PopupManager(
+                APP_DIR, paths.DATA_DIR, on_decision=self._popup_decision,
+                helper_python=selfdefense.helper_python_exe())
+        except Exception:
+            traceback.print_exc()
+            self.popups = None
+        self.netguard = netguard.NetGuard(on_event=self._netguard_event)
+        self._popup_last: dict[str, float] = {}
 
         # 恢复上次已校验过的签名结果（按 mtime+size 校验，文件变了自动失效）
         try:
@@ -448,6 +461,10 @@ class Monitor:
         threading.Thread(target=self._selfdefense_loop, daemon=True, name="selfdefense").start()
         threading.Thread(target=self._defguard_loop, daemon=True, name="defguard").start()
         threading.Thread(target=self._aux_loop, daemon=True, name="aux-guard").start()
+        try:
+            self.netguard.start()
+        except Exception:
+            traceback.print_exc()
 
         # 启动项后台预热：服务起来 6 秒后扫一次并写磁盘缓存，用户首次打开启动项页可秒开
         def _prewarm_startup():
@@ -1774,6 +1791,130 @@ class Monitor:
         except Exception:
             return False
 
+    def _runtime_conn(self) -> tuple[int, str]:
+        try:
+            port = int((open(paths.PORT_FILE, "r", encoding="ascii").read() or "0").strip())
+        except Exception:
+            port = 0
+        try:
+            token = (open(paths.TOKEN_FILE, "r", encoding="ascii").read() or "").strip()
+        except Exception:
+            token = ""
+        return port, token
+
+    def _popup_show(self, kind: str, ctx: dict, title: str, heading: str, lines: list, buttons: list,
+                    footnote: str = "", timeout_sec: float = 0.0, timeout_action: str = "",
+                    close_action: str = "") -> str:
+        if self.popups is None:
+            return ""
+        port, token = self._runtime_conn()
+        if not port or not token:
+            return ""
+        try:
+            return self.popups.submit(kind, ctx, title, heading, lines, buttons, footnote=footnote,
+                                      timeout_sec=timeout_sec, timeout_action=timeout_action,
+                                      close_action=close_action, port=port, token=token)
+        except Exception:
+            traceback.print_exc()
+            return ""
+
+    def _popup_decision(self, kind: str, action: str, ctx: dict) -> dict:
+        """置顶弹窗的用户决定 → 执行对应动作（还原隔离文件 / 断网隔离 / 开防火墙 / 信任网络）。"""
+        try:
+            if kind == "fileguard_auto":
+                if action == "restore":
+                    eid = str(ctx.get("entry_id") or "")
+                    r = quarantine.restore(eid) if eid else {"ok": False, "msg": "隔离条目缺失，无法还原"}
+                    if r.get("ok"):
+                        self._aux_alert("high", f"用户选择还原被隔离文件：{ctx.get('name')}",
+                                        f"已还原：{ctx.get('path')}（隔离条目 {eid}）",
+                                        "文件已放回原目录；若不是你本人确认安全的文件，请尽快再次隔离并查杀。",
+                                        rule_id="FG060", tag="文件落盘",
+                                        key=f"fileguard|restore|{eid}", cooldown=0.0)
+                    return r
+                try:
+                    auditlog.write("enhance", "info", f"用户选择保持隔离：{ctx.get('name')}",
+                                   f"隔离条目 {ctx.get('entry_id')} · {ctx.get('path')}")
+                except Exception:
+                    pass
+                return {"ok": True, "msg": "保持隔离"}
+            if kind == "netguard":
+                if self.netguard is None:
+                    return {"ok": False, "msg": "公共网络防护尚未初始化"}
+                if action == "disconnect":
+                    r = self.netguard.disconnect_now("弹窗用户选择：立即断网隔离")
+                elif action == "harden":
+                    r = self.netguard.harden_firewall()
+                elif action == "trust":
+                    r = self.netguard.trust_current()
+                else:
+                    r = {"ok": True, "msg": "本次不处理（告警已保留在时间线）"}
+                if isinstance(r, dict) and r.get("msg"):
+                    self._aux_alert("info" if r.get("ok") else "medium",
+                                    "公共网络防护：" + ("已执行" if r.get("ok") else "操作未完成"),
+                                    r.get("msg"), "", rule_id="NG010", tag="网络安全",
+                                    key=f"netguard|action|{action}|{time.time():.0f}", cooldown=0.0)
+                return r
+            return {"ok": True}
+        except Exception as e:
+            traceback.print_exc()
+            return {"ok": False, "msg": repr(e)}
+
+    def _netguard_event(self, kind: str, payload: dict):
+        """netguard 扫描线程发现异常 → 告警时间线 + 置顶弹窗让用户拍板（不自动攻击任何网络）。"""
+        try:
+            if kind != "anomaly" or not isinstance(payload, dict):
+                return
+            fs = payload.get("findings") or []
+            if not fs:
+                return
+            risk = str(payload.get("risk") or "medium")
+            lvl = "high" if risk == "high" else "medium"
+            netname = (payload.get("ssid") or payload.get("profile_name")
+                       or payload.get("gateway_ip") or "当前网络")
+            ev_lines = ["网络：%s（网关 %s · DNS %s）" % (
+                netname, payload.get("gateway_ip") or "?",
+                ", ".join(payload.get("dns") or []) or "未知")]
+            for f in fs[:6]:
+                ev_lines.append(f"[{f.get('rule_id')}] {f.get('title')}：{f.get('evidence')}")
+            rid = str(fs[0].get("rule_id") or "NG")
+            self._aux_alert(
+                lvl, f"公共网络风险：{fs[0].get('title')}", "\n".join(ev_lines)[:1200],
+                "弹窗可选择：立即断网隔离 / 开防火墙并继续 / 信任该网络 / 先不处理。"
+                "本工具只做本机防御（断本机网卡、开防火墙、阻断入站 135/139/445/3389），不会攻击或瘫痪任何网络。",
+                rule_id=rid, tag="网络安全",
+                key="netguard|%s|%s|%s" % (payload.get("network_key") or "", risk,
+                                           ",".join(sorted({str(f.get("rule_id")) for f in fs}))),
+                cooldown=1800.0)
+            heading = ("检测到当前网络疑似被监听/投毒：" if risk == "high" else "当前网络环境有风险：") + str(
+                fs[0].get("title") or "")
+            lines = ["网络：%s · 网关 %s · DNS %s" % (
+                netname, payload.get("gateway_ip") or "?", ", ".join(payload.get("dns") or []) or "未知")]
+            for f in fs[:5]:
+                lines.append(f"[{f.get('rule_id')}] {f.get('title')}：{f.get('evidence')}")
+            lines.append("本工具只做本机隔离与防御，不会向网络发送攻击流量、也不会让网络瘫痪。")
+            buttons = [
+                {"id": "disconnect", "label": "立即断网隔离", "default": True},
+                {"id": "harden", "label": "开防火墙并继续"},
+                {"id": "trust", "label": "信任该网络"},
+                {"id": "ignore", "label": "先不处理"},
+            ]
+            footnote = ("建议先断网隔离（只断本机网卡，可随时在「网络监控」页恢复网络）；"
+                        "「开防火墙并继续」会开启防火墙并阻断入站扫描端口。30 秒不选择将自动断网隔离。")
+            self._popup_show("netguard", {
+                "network_key": payload.get("network_key") or "", "risk": risk,
+                "ssid": payload.get("ssid") or "", "gateway_ip": payload.get("gateway_ip") or "",
+                "findings": fs[:6]},
+                "车干的检测工具 · 公共网络安全提醒", heading, lines, buttons, footnote,
+                30.0, "disconnect", "ignore")
+        except Exception:
+            traceback.print_exc()
+
+    def popup_decide(self, ticket: str, action: str) -> dict:
+        if self.popups is None:
+            return {"ok": False, "msg": "弹窗调度器未初始化"}
+        return self.popups.decide(ticket, action)
+
     def _fileguard_on_result(self, res: dict):
         try:
             lvl = res.get("level") or "clean"
@@ -1790,11 +1931,51 @@ class Monitor:
                 lines.append(f"[{r.get('rule_id')}] {r.get('title')}：{r.get('evidence')}")
             ev = "\n".join(lines)[:1500]
             rid = str((rs[0] or {}).get("rule_id") or "FG") if rs else "FG"
-            self._aux_alert(lvl, f"文件落盘告警：{res.get('name')}（{res.get('source')}）", ev,
-                            "可在「文件落盘防护」面板中隔离该文件（不会自动删除）；如确认是本人下载的安全软件可忽略。",
-                            rule_id=rid, tag="文件落盘",
-                            key=f"fileguard|{os.path.normcase(str(res.get('path') or ''))}|{res.get('sha256')}",
-                            cooldown=3600.0)
+            aq = res.get("auto_quarantine") or {}
+            advice = ("已自动移入隔离区（打开前拦截），可在弹窗里选择还原或保持隔离；"
+                      if aq.get("ok") else "可在「文件落盘防护」面板中手动隔离该文件；")
+            inserted = self._aux_alert(
+                lvl, f"文件落盘告警：{res.get('name')}（{res.get('source')}）", ev,
+                advice + "如确认是本人下载的安全软件可忽略。",
+                rule_id=rid, tag="文件落盘",
+                key=f"fileguard|{os.path.normcase(str(res.get('path') or ''))}|{res.get('sha256')}",
+                cooldown=3600.0)
+            if not inserted or lvl not in ("high", "critical"):
+                return
+            lvl_zh = {"critical": "严重", "high": "高危"}.get(lvl, lvl)
+            titles = "；".join("[%s] %s" % (r.get("rule_id"), r.get("title")) for r in rs[:4]) or "命中高危规则"
+            if aq.get("ok"):
+                heading = f"已拦截可疑文件（打开前已自动隔离）：{res.get('name')}"
+                plines = [
+                    "文件：" + str(res.get("path") or ""),
+                    "来源：" + str(res.get("source") or "") + " · " + lvl_zh + " · 评分 " + str(res.get("score") or 0),
+                    "处理：已移入管理员隔离区，原位置已打不开（打开前拦截）",
+                    "命中：" + titles,
+                    "隔离条目：" + str(aq.get("entry_id") or ""),
+                ]
+                buttons = [
+                    {"id": "restore", "label": "还原文件（我确认安全）"},
+                    {"id": "keep", "label": "保持隔离", "default": True},
+                ]
+                self._popup_show("fileguard_auto", {
+                    "entry_id": aq.get("entry_id") or "", "path": res.get("path") or "",
+                    "name": res.get("name") or "", "sha256": res.get("sha256") or "",
+                }, "车干的检测工具 · 已拦截可疑文件", heading, plines, buttons,
+                    "还原会把文件放回原目录；如果不是你确认安全的文件，请保持隔离并让 Microsoft Defender 查杀。",
+                    0.0, "", "keep")
+            else:
+                heading = f"发现{lvl_zh}风险文件（未能自动隔离）：{res.get('name')}"
+                plines = [
+                    "文件：" + str(res.get("path") or ""),
+                    "来源：" + str(res.get("source") or "") + " · " + lvl_zh + " · 评分 " + str(res.get("score") or 0),
+                    "自动隔离失败：" + str(aq.get("msg") or "未知原因"),
+                    "命中：" + titles,
+                ]
+                self._popup_show("fileguard_alert", {"path": res.get("path") or "", "name": res.get("name") or ""},
+                                 "车干的检测工具 · 文件落盘风险", heading, plines,
+                                 [{"id": "ok", "label": "知道了", "default": True}],
+                                 "如果文件还在原目录，请不要双击打开；尽快在「文件落盘防护」面板手动隔离或用 Defender 查杀。",
+                                 0.0, "", "ok")
         except Exception:
             traceback.print_exc()
 
@@ -1917,6 +2098,7 @@ class Monitor:
                                                  "undo": {"available": False, "count": 0, "last": None}},
             "system_guard": heal_system.status(),
             "quarantine": quarantine.status(),
+            "popups": (self.popups.status() if self.popups is not None else None),
         }
 
     # ------------------------------------------------------------ 受监控文件
@@ -2942,6 +3124,11 @@ class Monitor:
     def state(self, slim: bool = False) -> dict:
         # 先取网络快照再进 self.lock —— 锁序要求，不能反过来（见 __init__ 的约定）。
         net = self.netmon.snapshot() if self.netmon is not None else None
+        if net is not None:
+            try:
+                netintel.enrich_snapshot(net, self.dnsmon.ip_domains if self.dnsmon is not None else {})
+            except Exception:
+                traceback.print_exc()
         with self.lock:
             levels = {"critical": 0, "high": 0, "medium": 0, "low": 0, "clean": 0}
             for p in self.procs:
@@ -3049,6 +3236,7 @@ class Monitor:
                 "watch_state": self.watch_result or {"findings": [], "targets": [], "stats": {}},
                 "auditlog": auditlog.stats(),
                 "enhanced": self._enhanced_status(),
+                "netguard": (self.netguard.status() if self.netguard is not None else None),
                 "response": response.status(),
                 "net": net,
 "processes": self._slim_procs() if slim else self.procs,
@@ -3463,7 +3651,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not netmon.parse_flow_key(key):
                     self._json({"error": "非法的流量标识"}, 400)
                 else:
-                    self._json(m.netmon.flow_detail(key))
+                    _det = m.netmon.flow_detail(key)
+                    try:
+                        if isinstance(_det, dict) and "rip" in _det:
+                            netintel.enrich_flow(_det, m.dnsmon.ip_domains if m.dnsmon is not None else {})
+                    except Exception:
+                        traceback.print_exc()
+                    self._json(_det)
         elif p == "/api/ping":
             # 供启动时探测"是否已有实例在运行"，避免重复双击开出多个监视器。
             # 加固：携带实例密钥，启动器只认带正确密钥的响应（见 main.find_running_instance）。
@@ -3791,6 +3985,36 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/selfdefense/decision":
             r = m.selfdefense_decision(str(body.get("ticket") or ""), str(body.get("action") or ""))
             self._json(r)
+        elif p == "/api/prompt/decision":
+            self._json(m.popup_decide(str(body.get("ticket") or ""), str(body.get("action") or "")))
+        elif p == "/api/netguard/scan":
+            _okg, _wait = _heavy_gate("netguard_scan", 1.0)
+            if not _okg:
+                self._json({"ok": False, "busy": True, "msg": f"网络检查正在进行，请 {_wait:.1f} 秒后再试"}, 429)
+                return
+            if m.netguard is None:
+                self._json({"ok": False, "msg": "公共网络防护未启用"}, 400)
+            else:
+                m.netguard.scan_async("manual")
+                self._json({"ok": True, "msg": "已开始检查当前网络（几秒后出结果）"})
+        elif p == "/api/netguard/action":
+            if m.netguard is None:
+                self._json({"ok": False, "msg": "公共网络防护未启用"}, 400)
+                return
+            act = str(body.get("action") or "")
+            if act == "disconnect":
+                self._json(m.netguard.disconnect_now("界面按钮：断网隔离"))
+            elif act == "restore":
+                self._json(m.netguard.restore_network())
+            elif act == "harden":
+                self._json(m.netguard.harden_firewall())
+            elif act == "trust":
+                self._json(m.netguard.trust_current())
+            elif act == "auto":
+                m.netguard.auto = bool(body.get("enabled"))
+                self._json({"ok": True, "msg": "连接新网络自动检查已" + ("开启" if m.netguard.auto else "关闭")})
+            else:
+                self._json({"ok": False, "msg": "未知操作"}, 400)
         elif p == "/api/defguard/enforce":
             _okg, _wait = _heavy_gate("defguard_enforce", 10.0)
             if not _okg:

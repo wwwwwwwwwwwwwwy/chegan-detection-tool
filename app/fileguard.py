@@ -30,8 +30,14 @@ EXEC_EXTS = {".exe", ".msi", ".scr", ".pif", ".com", ".cpl", ".hta"}
 SCRIPT_EXTS = {".lnk", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
                ".wsf", ".wsh", ".jar", ".reg"}
 ARCHIVE_EXTS = {".zip", ".rar", ".7z", ".iso", ".img"}
-WATCH_EXTS = EXEC_EXTS | SCRIPT_EXTS | ARCHIVE_EXTS | {".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".ppsm", ".potm", ".xlam", ".ppam", ".sldm"}
+# 2027-01-02：把常见 Office / PDF 文档也纳入落盘预检（压缩包炸弹、PPT/Office 注入、PDF 脚本）
+OFFICE_DOC_EXTS = {".docx", ".xlsx", ".pptx", ".ppsx", ".potx", ".pdf", ".doc", ".xls", ".ppt"}
+OOXML_EXTS = {".docx", ".xlsx", ".pptx", ".ppsx", ".potx", ".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".ppsm", ".potm"}
+WATCH_EXTS = EXEC_EXTS | SCRIPT_EXTS | ARCHIVE_EXTS | OFFICE_DOC_EXTS | {".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".ppsm", ".potm", ".xlam", ".ppam", ".sldm"}
 MACRO_EXTS = {".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".ppsm", ".potm", ".xlam", ".ppam", ".sldm"}
+# 命中这些规则且最终高危/严重时，落盘即自动隔离（防止用户打开），并弹窗提示
+AUTO_QUARANTINE_RULES = {"FG003", "FG004", "FG005", "FG011", "FG030", "FG041", "FG042", "FG043", "FG045"}
+WATCH_INTERVAL = 1.5
 DOC_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".pdf", ".doc", ".docx",
             ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".rtf", ".mp4", ".mp3",
             ".wav", ".avi", ".mkv", ".xml", ".json", ".dat", ".log", ".ini"}
@@ -188,6 +194,9 @@ def _static_analyze(path: str, sig_result: dict | None = None, run_defender: boo
     elif ext in MACRO_EXTS:
         score += 15
         add("FG021", "启用宏的 Office 文档落盘", 0, f"{out['source']} 出现启用宏的 Office 文档 {ext}：{p}")
+    elif ext in OFFICE_DOC_EXTS:
+        add("FG025", "Office / PDF 文档落地（打开前自动预检）", 0,
+            f"{out['source']} 出现 {ext} 文档：{p}")
     else:
         add("FG000", "非常见可执行类型", 0, f"类型 {ext or '无扩展名'}：{p}")
 
@@ -355,6 +364,119 @@ def _static_analyze(path: str, sig_result: dict | None = None, run_defender: boo
             add("FG019", "压缩包内含可执行/快捷方式/脚本", w,
                 f"发现 {len(risky_members)} 个：{'；'.join(risky_members[:6])}"[:360],
                 "high" if w >= 45 else "")
+
+    # ===== 2027-01-02 深度文件检测：压缩包炸弹 / PPT/Office 注入 / PDF 脚本 =====
+    # A. 压缩包炸弹（只看 ZIP 中央目录，不解压；普通 .zip 以及伪装成 zip 的容器）
+    if ext == ".zip" or (zipfile.is_zipfile(p) and ext in (".rar", ".7z", ".docx", ".xlsx", ".pptx", ".jar", ".odt")):
+        try:
+            with zipfile.ZipFile(p) as zc:
+                inf = zc.infolist()[:5000]
+                total_un = sum(max(0, int(zi.file_size or 0)) for zi in inf)
+                comp = sum(max(1, int(zi.compress_size or 0)) for zi in inf)
+                n_ent = len(inf)
+                ratio = total_un / max(1, comp)
+                max_one = max((int(zi.file_size or 0) for zi in inf), default=0)
+                nested = sum(1 for zi in inf if os.path.splitext(zi.filename)[1].lower() in (".zip", ".rar", ".7z", ".cab", ".gz", ".jar"))
+                enc = sum(1 for zi in inf if zi.flag_bits & 0x1)
+                if ext == ".zip":
+                    if n_ent >= 5000 or total_un >= 900 * 1024 * 1024 or (ratio >= 500 and total_un >= 30 * 1024 * 1024):
+                        add("FG041", "压缩包炸弹特征（解压体积 / 压缩比异常）", 60,
+                            f"条目 {n_ent} · 解压后约 {total_un / 1048576:.1f} MB · 压缩比 {ratio:.0f}:1 · 最大单文件 {max_one / 1048576:.1f} MB · 嵌套压缩包 {nested} · 加密条目 {enc}",
+                            "critical" if (total_un >= 1024 * 1024 * 1024 or ratio >= 1000) else "high")
+                    elif ratio >= 120 and total_un >= 50 * 1024 * 1024:
+                        add("FG041", "压缩包高压缩比异常（疑似压缩包炸弹）", 35,
+                            f"条目 {n_ent} · 解压后约 {total_un / 1048576:.1f} MB · 压缩比 {ratio:.0f}:1",
+                            "high" if total_un >= 200 * 1024 * 1024 else "")
+                    if nested >= 2:
+                        add("FG046", "压缩包内嵌套多层压缩包", 20,
+                            f"内层压缩包 {nested} 个（可能用于递归解压炸弹或绕过扫描）")
+                    if enc >= 1 and n_ent and enc >= n_ent:
+                        add("FG047", "压缩包全部条目已加密（常被用来绕过静态扫描）", 15, f"加密条目 {enc}/{n_ent} 个")
+        except Exception:
+            pass
+    # B. PPT / Word / Excel（OOXML）注入：内嵌可执行对象、远程模板/外部引用、宏工程
+    if ext in OOXML_EXTS and zipfile.is_zipfile(p):
+        try:
+            with zipfile.ZipFile(p) as zo:
+                names_o = zo.namelist()[:4000]
+                bad_emb, all_emb, ext_links = [], [], []
+                for no in names_o:
+                    lo = no.replace("\\", "/").lower()
+                    if "/embeddings/" in lo:
+                        ie = os.path.splitext(lo)[1]
+                        all_emb.append(no)
+                        if ie in (EXEC_EXTS | SCRIPT_EXTS | {".bin", ".dll", ".exe", ".ocx", ".cab", ".wsf", ".xml"}) or ie == "":
+                            if ".bin" in ie or ie in (EXEC_EXTS | SCRIPT_EXTS | {".dll", ".ocx", ".cab"}):
+                                bad_emb.append(no)
+                    if lo.endswith(".rels"):
+                        try:
+                            rtxt = zo.read(no)[:256 * 1024].decode("utf-8", "ignore")
+                        except Exception:
+                            rtxt = ""
+                        for mr in re.finditer(r"<Relationship\b[^>]*>", rtxt, re.I):
+                            tag = mr.group(0)
+                            if not re.search(r'TargetMode="External"', tag, re.I):
+                                continue
+                            tm = re.search(r'Target="([^"]+)"', tag, re.I)
+                            tgt = tm.group(1) if tm else ""
+                            ty = re.search(r'Type="([^"]+)"', tag, re.I)
+                            typ = ty.group(1).lower() if ty else ""
+                            if "/hyperlink" in typ or "/image" in typ:
+                                continue
+                            if tgt.lower().startswith(("http://", "https://", "file://", "\\\\", "mhtml:", "ms-msdt:", "search-ms:")):
+                                if "schemas.openxmlformats.org" in tgt or "schemas.microsoft.com" in tgt or "purl.org" in tgt:
+                                    continue
+                                ext_links.append(tgt[:180])
+                if bad_emb:
+                    add("FG042", "PPT/Office 内嵌可执行或 OLE 对象（疑似注入载荷）", 55,
+                        f"{ext} 内嵌对象 {len(bad_emb)} 个：{'；'.join(bad_emb[:5])}", "high")
+                elif all_emb:
+                    add("FG048", "Office 文档含内嵌对象（需核对来源）", 12, f"内嵌对象 {len(all_emb)} 个：{'；'.join(all_emb[:4])}")
+                if ext_links:
+                    add("FG043", "Office 外部引用 / 远程模板注入（打开时会联网加载外部内容）", 48,
+                        f"外链 {len(ext_links)} 条：{'；'.join(ext_links[:4])}", "high")
+        except Exception:
+            pass
+    # C. 旧版 .ppt/.doc/.xls（OLE 复合文档）：特征串粗检（旧二进制格式无法做 zip 结构分析）
+    if ext in (".ppt", ".doc", ".xls"):
+        try:
+            with open(p, "rb") as fp:
+                head = fp.read(2 * 1024 * 1024)
+            if head[:4] == b"\xD0\xCF\x11\xE0":
+                low_b = head.lower()
+                hits = [k for k in (b"vbaproject", b"macros", b"objectpool", b"embedded", b"ole10native") if k in low_b]
+                if b"vbaproject" in low_b or b"macros" in low_b:
+                    add("FG044", "旧版 Office 二进制文档含宏特征", 35, f"{ext} 内检出 {', '.join(h.decode() for h in hits)}", "high")
+                elif b"objectpool" in low_b or b"ole10native" in low_b or b"embedded" in low_b:
+                    add("FG044", "旧版 Office 二进制文档含嵌入对象特征", 22, f"{ext} 内检出 {', '.join(h.decode() for h in hits)}")
+        except Exception:
+            pass
+    # D. PDF：脚本 / 启动动作 / 嵌入文件 / 外部提交
+    if ext == ".pdf":
+        try:
+            with open(p, "rb") as fp:
+                pdf_head = fp.read(3 * 1024 * 1024)
+            if b"%PDF-" in pdf_head[:1024]:
+                pl = pdf_head
+                has_js = (b"/javascript" in pl.lower()) or (b"/js " in pl.lower()) or (b"/js\n" in pl.lower()) or (b"/js\r" in pl.lower())
+                has_launch = b"/launch" in pl.lower()
+                has_embed = b"/embeddedfile" in pl.lower()
+                has_open_action = b"/openaction" in pl.lower()
+                hit_bits = []
+                if has_js:
+                    hit_bits.append("JavaScript")
+                if has_launch:
+                    hit_bits.append("Launch 启动动作")
+                if has_embed:
+                    hit_bits.append("EmbeddedFile 嵌入文件")
+                if has_open_action:
+                    hit_bits.append("OpenAction 打开自动执行")
+                if has_js or has_launch:
+                    add("FG045", "PDF 含脚本或启动动作（打开即执行风险）", 50, "PDF 内检出：" + "、".join(hit_bits), "high")
+                elif has_embed or has_open_action:
+                    add("FG045", "PDF 含嵌入文件或自动打开动作（需核对）", 25, "PDF 内检出：" + "、".join(hit_bits))
+        except Exception:
+            pass
 
     # 来源加成（聊天接收目录比普通下载更常被用于投递）
     if out["source"] == "聊天接收目录":
@@ -559,6 +681,8 @@ class FileGuard:
         self.ready = False
         self.total_findings = 0
         self.defender_scans = 0
+        self.auto_quarantine = True
+        self.auto_quarantined = 0
         self._stop = False
         self._threads_started = False
         self._lock = threading.RLock()
@@ -646,6 +770,56 @@ class FileGuard:
         self.last_scan = now
         return queued
 
+    def _maybe_auto_quarantine(self, res: dict, p: str) -> dict | None:
+        """2027-01-02：打开前拦截——高置信规则命中的高危/严重文件自动移入隔离区（可还原）。"""
+        if not getattr(self, "auto_quarantine", True):
+            return None
+        try:
+            lvl = str(res.get("level") or "")
+            hit = []
+            for r in res.get("reasons") or []:
+                rid = str(r.get("rule_id") or "")
+                if rid in AUTO_QUARANTINE_RULES and rid not in hit:
+                    hit.append(rid)
+            if lvl not in ("high", "critical") or not hit:
+                return None
+            prev = res.get("auto_quarantine") or {}
+            if prev.get("ok") or (prev.get("attempted") and set(hit) <= set(prev.get("rules") or [])):
+                return None
+            if not os.path.isfile(p):
+                return None
+            try:
+                import quarantine
+                qr = quarantine.quarantine_file(
+                    p, "自动拦截（打开前隔离）· 命中规则 " + "、".join(hit) + " · 等级 " + lvl,
+                    "fileguard-auto")
+            except Exception as e:
+                qr = {"ok": False, "msg": f"{type(e).__name__}: {e}"}
+            ok = bool(qr.get("ok"))
+            entry = qr.get("entry") if isinstance(qr.get("entry"), dict) else {}
+            info = {"attempted": True, "ok": ok, "rules": hit, "msg": str(qr.get("msg") or "")[:200],
+                    "entry_id": str(entry.get("id") or ""), "at": time.time()}
+            res["auto_quarantine"] = info
+            if ok:
+                res["quarantined"] = True
+                self.auto_quarantined = int(getattr(self, "auto_quarantined", 0) or 0) + 1
+                res.setdefault("reasons", []).insert(0, {
+                    "rule_id": "FG050",
+                    "title": "已自动隔离（打开前拦截，文件已移出原目录）",
+                    "weight": 0,
+                    "evidence": "隔离条目 %s；原路径 %s；命中 %s" % (
+                        info["entry_id"], p, "、".join(hit))})
+            else:
+                res.setdefault("reasons", []).insert(0, {
+                    "rule_id": "FG051",
+                    "title": "自动隔离失败（文件仍在原处，未能在打开前拦截）",
+                    "weight": 0,
+                    "evidence": "原因：%s；请勿双击打开，可在「文件落盘防护」面板手动隔离" % info["msg"]})
+            return info
+        except Exception as e:
+            self.last_error = f"auto-quarantine {p}: {e}"[:200]
+            return None
+
     def _process_path(self, p: str):
         try:
             now = time.time()
@@ -668,7 +842,10 @@ class FileGuard:
                 res["score"] = min(100, int(res.get("score") or 0) + 30)
                 if res.get("level") in ("clean", "low"):
                     res["level"] = "medium" if res["score"] >= 35 else "low"
-            if self.run_defender and res.get("level") in ("medium", "high", "critical") and len(self._def_times) < 6:
+            # 打开前拦截：先按静态规则把高置信威胁移出原目录（不等 Defender 慢扫描）
+            self._maybe_auto_quarantine(res, p)
+            if self.run_defender and res.get("level") in ("medium", "high", "critical") \
+                    and os.path.isfile(p) and len(self._def_times) < 6:
                 self._def_times.append(now)
                 res["defender_scan"] = _defender_scan(p)
                 if (res.get("defender_scan") or {}).get("ran"):
@@ -679,6 +856,7 @@ class FileGuard:
                     res["reasons"].insert(0, {
                         "rule_id": "FG030", "title": "Microsoft Defender 定向扫描发现威胁",
                         "evidence": f"MpCmdRun 返回码 {(res.get('defender_scan') or {}).get('rc')}，Defender 已报告威胁"})
+                    self._maybe_auto_quarantine(res, p)
                 elif (res.get("defender_scan") or {}).get("result") == "clean":
                     res["reasons"].append({
                         "rule_id": "FG031", "title": "Defender 定向扫描未发现威胁",
@@ -715,7 +893,7 @@ class FileGuard:
                 self._scan_and_queue(baseline=not self.ready)
             except Exception as e:
                 self.last_error = f"watch: {e}"[:200]
-            time.sleep(2.0)
+            time.sleep(WATCH_INTERVAL)
 
     def _work_loop(self):
         while not self._stop:
@@ -777,6 +955,8 @@ class FileGuard:
                 "last_scan": self.last_scan,
                 "last_error": self.last_error,
                 "total_findings": self.total_findings,
+                "auto_quarantined": self.auto_quarantined,
+                "auto_quarantine": bool(self.auto_quarantine),
                 "defender_scans": self.defender_scans,
                 "dropped": self.dropped,
                 "rate_limited": self.rate_limited,

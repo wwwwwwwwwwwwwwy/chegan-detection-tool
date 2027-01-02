@@ -179,6 +179,25 @@
 
   <!-- ===================== 网络监控 ===================== -->
   <section class="panel tabpane" id="pane-net">
+    <!-- 公共网络安全检查（v2027.1.3.1；只做本机防御，不攻击网络） -->
+    <div class="ngcard" id="ngCard">
+      <div class="nghead">
+        <div class="ngtitle"><b>公共网络安全检查</b><span class="tag dim" id="ngState">读取中…</span></div>
+        <div class="ngacts">
+          <button class="btn mini" id="ngScan" type="button">立即检查</button>
+          <button class="btn mini danger" id="ngCut" type="button">断网隔离</button>
+          <button class="btn mini" id="ngRestore" type="button">恢复网络</button>
+        </div>
+      </div>
+      <div class="ngmeta" id="ngMeta">正在读取当前网络…</div>
+      <div class="ngchecks" id="ngChecks"></div>
+      <div class="ngfind" id="ngFind"></div>
+      <div class="ngfoot">
+        <label class="ngchk"><input type="checkbox" id="ngAuto" checked> 连接新网络时自动检查</label>
+        <span class="ngnote">连上新的公共 WiFi / 陌生网线时自动检查：网关 MAC 是否与上次一致、同一网关是否出现多个 MAC（ARP 投毒）、DNS 缓存里知名域名是否被解析到错误 IP、hosts / 系统代理 / 防火墙状态。发现异常会弹置顶窗让你选「立即断网隔离 / 开防火墙并继续 / 信任该网络 / 先不处理」。只做本机防御（断本机网卡、开防火墙、阻断入站扫描端口），不会向网络发攻击流量或让网络瘫痪。</span>
+      </div>
+    </div>
+
     <div class="netctl">
       <div class="netctl-main">
         <div class="netctl-head">

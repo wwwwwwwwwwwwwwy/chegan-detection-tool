@@ -23,7 +23,10 @@ INDEX = os.path.join(ROOT, "index.json")
 CREATE_NO_WINDOW = 0x08000000
 ALLOWED_EXTS = {".exe", ".msi", ".scr", ".pif", ".com", ".cpl", ".hta", ".lnk", ".bat",
                 ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".jar",
-                ".reg", ".zip", ".rar", ".7z", ".iso", ".img", ".sys", ".dll"}
+                ".reg", ".zip", ".rar", ".7z", ".iso", ".img", ".sys", ".dll",
+                # 2027-01-02：Office / PDF 注入文档也允许隔离（自动拦截用）
+                ".pdf", ".docx", ".xlsx", ".pptx", ".ppsx", ".potx", ".doc", ".xls", ".ppt",
+                ".docm", ".xlsm", ".pptm", ".dotm", ".xltm", ".ppsm", ".potm", ".xlam", ".ppam", ".sldm"}
 MAX_QUARANTINE_BYTES = 512 * 1024 * 1024
 
 

@@ -1,6 +1,16 @@
 {
   "files": [
     {
+      "path": "app/alert_prompt.py",
+      "sha256": "e350af3516d9e29514f4adf521dca8b2ebe8b245680902f8e92807819d2fac1e",
+      "size": 16456
+    },
+    {
+      "path": "app/alertpopup.py",
+      "sha256": "3b995d15d942e95bd99320790b335f258f064c987bb0f5996a211cb1431be7ba",
+      "size": 8109
+    },
+    {
       "path": "app/auditlog.py",
       "sha256": "e954ff695a1103410b087d5d6aa71264130ada90073dda31fc71eb953beb0d79",
       "size": 4431
@@ -52,8 +62,18 @@
     },
     {
       "path": "app/fileguard.py",
-      "sha256": "cc7404cb4a605c17bfaa2016fd7bfa6b72ce8b377691a09e9d150e95a0bc9db3",
-      "size": 34412
+      "sha256": "e9e111068e091d74e3934b0e2aa4e58da693851d074d6349388a9fa35d6ea1f4",
+      "size": 45828
+    },
+    {
+      "path": "app/geodb.py",
+      "sha256": "939c442d0843d66afec33c24b75d24fbbc0db82e2784aedec3581dad2d2c5012",
+      "size": 5027
+    },
+    {
+      "path": "app/geoip_v4.bin",
+      "sha256": "21aeb75b8d67b9b049fd5bfb777b6b5634817ae2e94af0a3ca795a66423369f2",
+      "size": 4275501
     },
     {
       "path": "app/guard.py",
@@ -106,9 +126,19 @@
       "size": 16857
     },
     {
+      "path": "app/netguard.py",
+      "sha256": "f823fa8e12127053ec65767b3fbc3d783b8f4ab9c38c946b7a315552f5a1173b",
+      "size": 41090
+    },
+    {
+      "path": "app/netintel.py",
+      "sha256": "57ea57f444a8f7595a7adcdad34d8d9b295962db03375470bceac31a9f0b0f00",
+      "size": 13066
+    },
+    {
       "path": "app/netmon.py",
-      "sha256": "42b52f915dcbf521a644f4cc742bf298793fe5ff1e7051a63e44ee70f7f9cc98",
-      "size": 60760
+      "sha256": "e6049b7654a522e6521a4085e903063aad9fda943bda8f44b0864e65f1518743",
+      "size": 60919
     },
     {
       "path": "app/paths.py",
@@ -122,8 +152,8 @@
     },
     {
       "path": "app/quarantine.py",
-      "sha256": "00e3c5036be9ff22bfdfd39db506024f20a350ba9f3a95facd42a684c231f76c",
-      "size": 10084
+      "sha256": "a0256d1ea3a45d1fccb76332230ac1a05b5ec669ced3bba5914586ed2c73bde0",
+      "size": 10376
     },
     {
       "path": "app/ransom.py",
@@ -177,8 +207,8 @@
     },
     {
       "path": "app/server.py",
-      "sha256": "56a22f8dde0392c725e13f8ffe8a5326445312fc28278edfb580f2184fc1a359",
-      "size": 260829
+      "sha256": "2e85b3fb82f9ce58baa0a453a355eab8474fa4eb235a60e3c30cc7dff6789cc1",
+      "size": 273948
     },
     {
       "path": "app/settings.py",
@@ -222,7 +252,7 @@
     },
     {
       "path": "app/version.py",
-      "sha256": "4d647e73a7ce3e89d5f916433e2ead4eb47c6c912a403942b07198e0feb64677",
+      "sha256": "63611d490c352a73ac2654a6c5aa041c9a1e5c51a787e6322a55316146485719",
       "size": 2413
     },
     {
@@ -232,8 +262,8 @@
     },
     {
       "path": "app/web/app.js",
-      "sha256": "c9c4d90f9e6e752ed0740351cc2cd79d64216e3817c319196676e077d3db91dc",
-      "size": 138768
+      "sha256": "008dffd76cf757057fa5192729d4dbbbd2eb72c56dd2e95a3fb1aeea2241dd29",
+      "size": 140946
     },
     {
       "path": "app/web/apple-ui.css",
@@ -267,18 +297,18 @@
     },
     {
       "path": "app/web/features.js",
-      "sha256": "8005d6ba72837b4af4f284b2c88582af980b0f6e0a40f8c8e3a8678763fe8abd",
-      "size": 78411
+      "sha256": "a24dec8370104a70871c7e37e74fdfe5edd42054c79e66aa12b9f41bf82744d5",
+      "size": 79411
     },
     {
       "path": "app/web/guardpages.css",
-      "sha256": "0b5686a34c0d87bb43fc5fb072843532f603e3f88aef5d798aa0afda20fe323b",
-      "size": 14721
+      "sha256": "588124e04fc48fd06772ea9c6e12f63737f8b10cef68225a03ed324d3e67cb79",
+      "size": 17299
     },
     {
       "path": "app/web/guardpages.js",
-      "sha256": "8a558bb1f2139cddadaf864a62d239dde70131c963e0d2d063d7e50e50f86418",
-      "size": 47846
+      "sha256": "b0e3456e72bbe9eeb066a0efecee42897215913ae3301bbf91cfeb3b4efbd9e9",
+      "size": 53208
     },
     {
       "path": "app/web/icon-motion.js",
@@ -287,8 +317,8 @@
     },
     {
       "path": "app/web/index.html",
-      "sha256": "34ca574e17bddf89c7376075ca2c331d19f41c1eea988d9bcdac59fdf8459c87",
-      "size": 35943
+      "sha256": "56f578fefcdc6983b789e695383c66f28de085e129336df2ff0d33b3e5908885",
+      "size": 37399
     },
     {
       "path": "app/web/style.css",
@@ -338,10 +368,10 @@
   ],
   "ioc_version": "2026.10.04-r2",
   "min_version": "2026.12.16.5",
-  "notes": "· 检测扩展：新增 11 类登录/劫持持久化点只读检测——屏幕保护程序、AppCertDlls、BootExecute、Winlogon 扩展值（AppSetup/Taskman/Notify/GinaDLL/DebugServerCommand/VMApplet）、UserInitMprLogonScript 登录脚本、启动文件夹重定向（User Shell Folders / Shell Folders）、Active Setup 可疑 StubPath、LSA 通知包、第三方打印监视器、NetSh 助手、时间提供程序；启动项页「其他登录点与劫持点」直接列出并给出原因。\n· 持久化基线新增 PS014：上述位置被新增/改写会进入告警时间线（高风险类型 high、其余 medium）；旧基线首次升级静默纳入，不刷报。",
-  "published_at": "2027-01-02T07:34:44Z",
+  "notes": "网络监控：每条外联显示远端 IP:端口、域名（本机 DNS 缓存）、官方地址核验（是否属于进程发布者的官方域名）、离线 IP 归属地（国家/省/市/运营商；异常公网地址标红）。\n文件打开前拦截：后台无感预检新落盘文件，新增压缩包炸弹、PPT/Office 内嵌对象与远程模板注入、旧版 Office 宏、PDF 脚本与启动动作；高危文件在打开前自动移入隔离区并弹置顶窗（可还原 / 保持隔离）。\n公共网络安全防护：连接新网络自动检查网关 MAC 变化 / 同一网关多个 MAC（ARP 投毒）、DNS 缓存投毒、hosts 劫持、系统代理、开放 WiFi、防火墙；异常时弹窗让用户选「立即断网隔离 / 开防火墙并继续 / 信任该网络 / 先不处理」。只做本机防御（断本机网卡、开防火墙、阻断入站 135/139/445/3389），不攻击网络、不瘫痪网络。",
+  "published_at": "2027-01-02T10:08:09Z",
   "schema": 1,
-  "sig_v2": "wL1/K8bv+f99kT7qHphT9J9d6AwrWca3wDsCZqjlDjcxVX0QWH+pEAyg4VmO2iJ56Grvo6gDELs57qYKagUFCQ==",
-  "tag": "v2027.1.2.2",
-  "version": "2027.1.2.2"
+  "sig_v2": "Oht4DC9qzCRV+O54opjWCe91z5Li+LBbGS4ydKBKR1dyz33nOFyDcCOgsAhTYYTID1n8TiPv7u0J/ea3Cz6WBg==",
+  "tag": "v2027.1.3.1",
+  "version": "2027.1.3.1"
 }

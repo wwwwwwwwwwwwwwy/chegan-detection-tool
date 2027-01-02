@@ -15,6 +15,45 @@
 
 ---
 
+## v2027.1.3.1（2027-01-02）
+
+### 网络监控增强：远端域名 / 官方地址核验 / 离线 IP 归属地（异常地址高亮具体位置）
+
+- 用户要求：看到远端连接地址是什么、官方地址是什么，异常地址还要给出具体 IP 位置。
+- 新模块 `app/netintel.py`：
+  - **域名**：只用本机 DNS 缓存（`dnsmon.ip_domains`，来自 `ipconfig /displaydns`），不发起任何 DNS 查询；同一 IP 多域名时优先选属于已知厂商官方域名的那个。
+  - **官方地址核验**：按进程数字签名的发布者（`signer_cn`）与内置常见厂商官方域名表（微软 / 谷歌 / 腾讯 / 阿里 / 字节跳动 / 百度 / 金山 WPS / 苹果 / 英伟达 / 英特尔 / AMD / Valve Steam / 网易 / 小米 / 华为 / 哔哩哔哩 / JetBrains / Adobe / Mozilla / 瑞昱 / 华硕 / 联想 / DeepSeek / OpenCode / GitHub / Cloudflare / Akamai / 亚马逊 AWS / Fastly）比对，5 种结论：`official` 官方地址（与发布者一致）、`mismatch` 非发布者官方域名（域名属于另一个厂商→最值得警惕）、`thirdparty` 已知厂商域名但进程发布者未知、`unofficial` 不在对照表内需核对、`unknown` 本机 DNS 缓存无该 IP 域名（直连 IP / 加密 DNS）。子域后缀按标签严格匹配（`microsoft.com.evil.cn`、`notgoogle.com` 不会被误判为官方）。
+  - **IP 位置**：新增离线 `app/geodb.py` + `app/geoip_v4.bin`（4.27MB，gzip 压缩的 ip2region v4 xdb，Apache-2.0，lionsoul2014/ip2region；懒加载解压 11MB 到内存，查询 ~0.01ms，零网络请求），返回 国家（常见国家中文化）/ 省 / 市 / ISP；内网 / 回环 / CGNAT 等只给范围说明不查库。
+  - `enrich_flow` / `enrich_snapshot`：公网异常地址（high/critical、命中 IOC、进程签名不可信或官方核验 mismatch）打 `geo_highlight=True`，界面用红色「异常地址位置：…」突出。
+- `app/netmon.py`：流结果与 slim 流补 `signer_cn`、`ip_scope`；`app/server.py`：`/api/state` 的网络快照与 `/api/net/flow` 详情统一经 `netintel` 富化（`dnsmon.ip_domains` 映射）。
+- 界面（`app/web/app.js` + `guardpages.css`）：网络表「远端地址」列现在 4 行——`IP:端口` / 域名（无记录时显示“无域名记录（直连 IP / 加密 DNS）”）/ 标签（新增官方地址核验结论标签：官方地址 / 厂商域名 / 非发布者官方域名 / 域名待核对 / 域名未知）/ `IP 位置：国家 省 市 · ISP`（异常公网地址显示红色「异常地址位置：」）。搜索框支持按域名、国家城市、发布者、核验结论过滤。右侧详情「远端端点」新增：域名（本机 DNS 缓存全部记录）、官方地址核验（结论标签 + 说明）、IP 位置（离线库，注明来源不联网）。
+- 验证：`test_free_enhancements.py` 新增 11 项断言（离线库可用、美国/中国城市+ISP 查询、保留地址、厂商签名/域名后缀严格匹配、官方匹配、发布者-域名不符 + 异常高亮、未知域名、无 DNS 记录、内网不定位不高亮、netmon 字段、UI 文案）→ ALL PASS；`guard_preview.py` 回归；live 开启一轮网络观测后真实流富化验证。
+- （网络监控增强随 v2027.1.3.1 一并发布。）
+
+### 文件打开前拦截：压缩包炸弹 / PPT·Office 注入 / PDF 脚本 + 无感落盘检测 + 置顶弹窗
+
+- 用户要求：压缩包炸弹、PPT 注入等各种检测要做到无感检测，并在打开之前拦截，还要弹窗出来。
+- `app/fileguard.py` 深度静态检测（只在落盘新文件上后台执行，不读整个磁盘内容、不解压）：
+  - **FG041 压缩包炸弹**：只看 ZIP 中央目录（解压后体积 / 压缩比 / 最大单文件 / 嵌套层数 / 加密条目）：≥900MB 或条目≥5000 或（压缩比≥500 且解压后≥30MB）→ high；≥1GB 或压缩比≥1000 → critical；压缩比≥120 且解压后≥50MB → high。另新增 FG046 多层嵌套压缩包、FG047 全部条目加密。
+  - **FG042 / FG043 PPT·Office（OOXML）注入**：扫描内嵌对象（`*/embeddings/*` 中的 `.bin`/可执行/DLL/脚本 → FG042 high），扫描 `.rels` 中 `TargetMode="External"` 的远程模板 / 外部引用（排除超链接、图片和 OOXML 官方命名空间 → FG043 high）；仅含普通内嵌对象给 FG048 提示。
+  - **FG044 旧版 Office 二进制文档**（.ppt/.doc/.xls OLE）：粗检 VBA/宏/嵌入对象特征。
+  - **FG045 PDF**：检出 `/JavaScript`、`/JS`、`/Launch` → high；仅 `/EmbeddedFile` 或 `/OpenAction` → 中危提示。
+  - **FG025**：Office/PDF 文档落地登记（不刷分），与已有可执行/脚本/压缩包/宏文档共用基线。
+- **打开前自动隔离**（`FileGuard._maybe_auto_quarantine`）：命中高置信规则（FG003 IOC 文件名、FG004 双扩展名、FG005 PE 伪装、FG011 滥用签名、FG030 Defender 报毒、FG041/042/043/045）且最终 high/critical 的新文件，先在静态分析后立即移入管理员隔离区（不等 Defender 慢扫描），再加 FG050 记录「已自动隔离」；失败则加 FG051 明确告知「未能拦截」。隔离区 `quarantine.ALLOWED_EXTS` 增加 Office/PDF 类型。FileGuard 轮询 2.0s→1.5s。
+- **置顶弹窗**：新增 `app/alert_prompt.py`（原生 Win32 置顶窗，独立进程）+ `app/alertpopup.py`（排队调度、一次一个、队列上限 4、异常退出兜底动作）。文件被自动隔离 → 弹窗告知命中原因，按钮「还原文件（我确认安全）/ 保持隔离」；高危但未能隔离 → 弹窗警告「不要双击打开」。用户决定 POST `/api/prompt/decision` 由服务端执行（还原走 `quarantine.restore`）。已实测窗口弹出、按钮点击、超时自动动作。
+- 界面（`features.js`）：文件落盘防护卡片改称「打开前预检」，显示已自动隔离数量、每条告警的「已拦截/自动隔离失败」状态与隔离条目号；已隔离文件不再显示重复的「隔离」按钮（在隔离区列表可还原）。
+
+### 公共网络安全防护：换网自动检查 + 置顶窗让用户选（只做本机防御）
+
+- 用户提出「连公共网络就扫描，若被监视/投毒就 DDoS 让网络瘫痪」。**DDoS / 瘫痪网络不做**：那会攻击公共网络设备和同网段其他用户，属于违法攻击行为，也与本工具「不发起外部网络连接」的边界冲突。改为防御版：只断开本机网卡、开启本机防火墙、阻断入站扫描端口，并在弹窗里让用户选择。
+- 新增 `app/netguard.py`：
+  - **换网检测**：每 6 秒轻量读取注册表活动网卡 IP/网关/DNS + `netsh wlan show interfaces`，签名变化即判定换了网络并异步触发检查（启动时也会检查一次）。
+  - **本机侧检查**（只读本机配置与缓存，不主动连接外网）：① 同一网关 IP 出现多个 MAC、网关 MAC 与上次该网络基线不一致 → NG001 high（ARP 投毒 / 中间人）；② DNS 服务器与上次不一致或指向不常见公共地址、hosts 把知名域名指向外部/屏蔽、本机 DNS 缓存里 `dns.google`/`one.one.one.one`/`dns.quad9.net`/`dns.alidns.com` 解析到错误 IP → NG002（投毒/劫持）；③ 系统代理 / PAC 开启 → NG003 medium；④ 开放（无加密）WiFi → NG004 medium；⑤ 防火墙关闭 → NG005 medium。
+  - **首次连接某网络**只记录基线（网关 MAC / DNS，写入管理员目录 `netguard_baseline.json`）不误报；之后同网络再比对。
+  - **用户选择弹窗**：异常时弹 4 按钮置顶窗「立即断网隔离（默认）/ 开防火墙并继续 / 信任该网络 / 先不处理」，30 秒不选自动断网隔离。断网用 `Disable-NetAdapter` 只断本机网卡并可随时「恢复网络」；「开防火墙并继续」开启全部防火墙配置文件、阻断入站 TCP 135/139/445/3389（`SilverFoxNetGuard-BlockScanPorts`）、禁用入站文件共享/网络发现规则。
+- 界面（`index.html` 网络监控页顶部 + `guardpages.js` + `guardpages.css`）：新增「公共网络安全检查」卡片：立即检查 / 断网隔离 / 恢复网络 / 换网自动检查开关、当前网络与 7 项检查结果（✓/✕）、异常列表（规则/证据/建议）。服务端 `/api/state` 下发 `netguard`，新增 POST `/api/netguard/scan`、`/api/netguard/action`、`/api/prompt/decision`。
+- 验证：`test_free_enhancements.py` 新增 30+ 断言（压缩包炸弹 40MB 全零 ZIP、PPTX 内嵌对象+远程模板、干净 PPTX、PDF JS、干净 PDF、FileGuard 自动隔离移动→回调→还原、隔离区扩展名、netguard 干净/网关 MAC 变化/多 MAC/hosts 劫持/DNS 缓存投毒/开放 WiFi+代理+防火墙、弹窗调度器排队/启动/决定/清理、UI 文案）；弹窗辅助进程实测（窗口出现 → 点按钮 POST restore；超时 1s 自动 POST keep）；无头 Edge 预览检查网络页与文件防护文案；部署 live 后实测。
+
 ## v2027.1.2.2（2027-01-02）
 
 ### 检测扩展：把常见“看不见的登录 / 劫持点”全扒出来（11 类，新增 PS014）

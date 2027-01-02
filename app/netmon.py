@@ -1054,6 +1054,7 @@ class NetMonitor:
             "proc_untrusted": untrusted,
             "proc_trusted": trusted,
             "signature_zh": sig_zh,
+            "signer_cn": (rules.sig_cn(proc) if proc else ""),
             "ppid": ppid,
             "parent_name": pname,
             "proc_dir": pdir,
@@ -1177,7 +1178,9 @@ class NetMonitor:
         return {
             "key": f["key"], "pid": f["pid"], "name": f["name"], "exe": f["exe"],
             "proto": f["proto"], "rip": f["rip"], "rport": f["rport"],
+            "ip_scope": f.get("ip_scope", ""),
             "ip_scope_zh": f["ip_scope_zh"], "port_class": f["port_class"],
+            "signer_cn": f.get("signer_cn", ""),
             "ioc_ip": f["ioc_ip"], "live_conns": f["live_conns"],
             "bytes_out": f["bytes_out"], "bytes_in": f["bytes_in"],
             "regularity": f["regularity"], "regularity_source": f["regularity_source"],
